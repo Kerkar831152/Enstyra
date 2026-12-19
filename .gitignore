@@ -1,0 +1,107 @@
+
+# ==============================
+# Environment Variables & Secrets
+# ==============================
+.env
+.env.*
+!.env.example
+
+# ==============================
+# Python
+# ==============================
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Python Virtual Environments
+venv/
+env/
+.venv/
+enstryavenv/
+
+# Python Build Files
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# ==============================
+# Frontend - Node.js
+# ==============================
+node_modules/
+.npm/
+.pnpm-store/
+.vite/
+.next/
+.nuxt/
+
+# Build Output
+dist/
+build/
+
+# ==============================
+# IDE & Editors
+# ==============================
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+
+# ==============================
+# Machine Learning Models
+# ==============================
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.ckpt
+*.h5
+*.pkl
+*.joblib
+
+# ==============================
+# Datasets
+# ==============================
+datasets/
+data/raw/
+data/processed/
+
+# ==============================
+# Uploads & Temporary Files
+# ==============================
+uploads/
+temp/
+tmp/
+.cache/
+
+# ==============================
+# Databases
+# ==============================
+*.db
+*.sqlite
+*.sqlite3
+
+# ==============================
+# Logs
+# ==============================
+*.log
+logs/
+
+# ==============================
+# Operating System
+# ==============================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==============================
+# Jupyter
+# ==============================
+.ipynb_checkpoints/

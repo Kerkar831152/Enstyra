@@ -1,62 +1,66 @@
 
-# ==============================
-# Environment Variables & Secrets
-# ==============================
+# =================================
+# ENVIRONMENT VARIABLES & SECRETS
+# =================================
 .env
 .env.*
 !.env.example
 
-# ==============================
-# Python
-# ==============================
+# =================================
+# PYTHON BACKEND
+# =================================
 __pycache__/
 *.py[cod]
 *$py.class
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
 
-# Python Virtual Environments
+# Virtual Environments
 venv/
 env/
 .venv/
 enstryavenv/
 
-# Python Build Files
+# Python Build & Distribution
 build/
 dist/
 *.egg-info/
 .eggs/
 wheels/
 
-# ==============================
-# Frontend - Node.js
-# ==============================
+# Testing & Type Checking
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# =================================
+# FRONTEND - NODE.JS
+# =================================
 node_modules/
 .npm/
 .pnpm-store/
-.vite/
-.next/
-.nuxt/
 
 # Build Output
 dist/
 build/
+.vite/
+.next/
+.nuxt/
 
-# ==============================
-# IDE & Editors
-# ==============================
+# =================================
+# IDE & EDITOR
+# =================================
 .vscode/*
 !.vscode/settings.json
 .idea/
 *.swp
 *.swo
 
-# ==============================
-# Machine Learning Models
-# ==============================
+# =================================
+# MACHINE LEARNING MODELS
+# =================================
 *.pt
 *.pth
 *.onnx
@@ -66,42 +70,42 @@ build/
 *.pkl
 *.joblib
 
-# ==============================
-# Datasets
-# ==============================
+# =================================
+# DATASETS
+# =================================
 datasets/
 data/raw/
 data/processed/
 
-# ==============================
-# Uploads & Temporary Files
-# ==============================
+# =================================
+# UPLOADS & TEMPORARY FILES
+# =================================
 uploads/
 temp/
 tmp/
 .cache/
 
-# ==============================
-# Databases
-# ==============================
+# =================================
+# DATABASES
+# =================================
 *.db
 *.sqlite
 *.sqlite3
 
-# ==============================
-# Logs
-# ==============================
+# =================================
+# LOGS
+# =================================
 *.log
 logs/
 
-# ==============================
-# Operating System
-# ==============================
+# =================================
+# JUPYTER
+# =================================
+.ipynb_checkpoints/
+
+# =================================
+# OPERATING SYSTEM
+# =================================
 .DS_Store
 Thumbs.db
 Desktop.ini
-
-# ==============================
-# Jupyter
-# ==============================
-.ipynb_checkpoints/

@@ -1,111 +1,121 @@
 
-# =================================
+# ==========================================
 # ENVIRONMENT VARIABLES & SECRETS
-# =================================
+# ==========================================
 .env
 .env.*
 !.env.example
 
-# =================================
-# PYTHON BACKEND
-# =================================
+# ==========================================
+# PYTHON / FASTAPI BACKEND
+# ==========================================
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
 
-# Virtual Environments
+# Virtual environments
 venv/
 env/
 .venv/
 enstryavenv/
 
-# Python Build & Distribution
+# Python packaging
 build/
 dist/
 *.egg-info/
 .eggs/
-wheels/
 
-# Testing & Type Checking
+# Testing and coverage
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
 .coverage
 htmlcov/
 .tox/
 .nox/
 
-# =================================
-# FRONTEND - NODE.JS
-# =================================
-node_modules/
-.npm/
-.pnpm-store/
+# Type checking and linting
+.mypy_cache/
+.ruff_cache/
+.pyright/
 
-# Build Output
+# ==========================================
+# NODE / REACT / VITE FRONTEND
+# ==========================================
+node_modules/
 dist/
 build/
 .vite/
-.next/
-.nuxt/
+*.local
 
-# =================================
-# IDE & EDITOR
-# =================================
+# npm / yarn / pnpm logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ==========================================
+# IDE / EDITOR
+# ==========================================
 .vscode/*
 !.vscode/settings.json
+
 .idea/
 *.swp
 *.swo
 
-# =================================
-# MACHINE LEARNING MODELS
-# =================================
+# ==========================================
+# MACHINE LEARNING / AI
+# ==========================================
 *.pt
 *.pth
 *.onnx
+*.h5
+*.keras
 *.safetensors
 *.ckpt
-*.h5
-*.pkl
-*.joblib
+*.model
 
-# =================================
+# ==========================================
 # DATASETS
-# =================================
-datasets/
+# ==========================================
+datasets/raw/
+datasets/processed/
 data/raw/
 data/processed/
 
-# =================================
-# UPLOADS & TEMPORARY FILES
-# =================================
+# ==========================================
+# UPLOADS / TEMPORARY FILES
+# ==========================================
 uploads/
 temp/
 tmp/
-.cache/
+cache/
 
-# =================================
-# DATABASES
-# =================================
+# ==========================================
+# LOCAL DATABASES / BACKUPS
+# ==========================================
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.backup
 
-# =================================
-# LOGS
-# =================================
-*.log
-logs/
+# PostgreSQL local data directories
+pgdata/
 
-# =================================
-# JUPYTER
-# =================================
+# ==========================================
+# NOTEBOOKS
+# ==========================================
 .ipynb_checkpoints/
 
-# =================================
+# ==========================================
+# LOGS
+# ==========================================
+logs/
+*.log
+
+# ==========================================
 # OPERATING SYSTEM
-# =================================
+# ==========================================
 .DS_Store
 Thumbs.db
-Desktop.ini
+desktop.ini

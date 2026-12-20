@@ -11,6 +11,15 @@ class ClothingItemCreate(BaseModel):
     image_url: str | None = None
 
 
+class ClothingItemUpdate(BaseModel):
+    name: str
+    category: str
+    color: str | None = None
+    pattern: str | None = None
+    season: str | None = None
+    image_url: str | None = None
+
+
 class ClothingItemResponse(BaseModel):
     id: int
     name: str

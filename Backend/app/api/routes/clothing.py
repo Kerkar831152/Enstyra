@@ -12,7 +12,7 @@ from app.schemas.clothing_item import (
     ClothingItemUpdate,
     ClothingItemResponse
 )
-
+from app.core.cloudinary import generate_upload_signature
 
 router = APIRouter(
     prefix="/clothing",
@@ -153,3 +153,10 @@ def delete_clothing_item(
     return {
         "message": "Clothing item deleted successfully"
     }
+
+
+@router.post("/upload-signature")
+def get_upload_signature(
+    current_user: User = Depends(get_current_user)
+):
+    return generate_upload_signature(current_user.id)

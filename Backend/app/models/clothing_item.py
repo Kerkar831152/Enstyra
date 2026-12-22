@@ -16,6 +16,7 @@ class ClothingItem(Base):
     pattern: Mapped[str | None] = mapped_column(String(100))
     season: Mapped[str | None] = mapped_column(String(50))
     image_url: Mapped[str | None] = mapped_column(String(500))
+    cloudinary_public_id: Mapped[str | None] = mapped_column(String(255),nullable=True)
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),

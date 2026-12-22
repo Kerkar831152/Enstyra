@@ -8,7 +8,6 @@ class ClothingItemCreate(BaseModel):
     color: str | None = None
     pattern: str | None = None
     season: str | None = None
-    image_url: str | None = None
 
 
 class ClothingItemUpdate(BaseModel):
@@ -17,7 +16,6 @@ class ClothingItemUpdate(BaseModel):
     color: str | None = None
     pattern: str | None = None
     season: str | None = None
-    image_url: str | None = None
 
 
 class ClothingItemResponse(BaseModel):
@@ -28,6 +26,7 @@ class ClothingItemResponse(BaseModel):
     pattern: str | None
     season: str | None
     image_url: str | None
+    cloudinary_public_id: str | None
     user_id: int
 
     model_config = ConfigDict(from_attributes=True)

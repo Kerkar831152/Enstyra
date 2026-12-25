@@ -1,5 +1,6 @@
 
-import math
+import numpy as np
+from skimage.color import rgb2lab, deltaE_ciede2000
 
 
 COLOR_REFERENCES = {
@@ -21,19 +22,38 @@ COLOR_REFERENCES = {
 }
 
 
-def calculate_color_distance(rgb1, rgb2):
+def rgb_to_lab(rgb):
     """
-    Calculate Euclidean distance between two RGB colours.
+    Convert an RGB colour into CIELAB colour space.
+    RGB values must be between 0 and 255.
     """
 
-    return math.sqrt(
-        sum((a - b) ** 2 for a, b in zip(rgb1, rgb2))
+    rgb_array = np.array(rgb, dtype=np.float64) / 255.0
+
+    lab = rgb2lab(rgb_array.reshape(1, 1, 3))
+
+    return lab[0, 0]
+
+
+def calculate_color_distance(rgb1, rgb2):
+    """
+    Calculate perceptual colour difference using CIEDE2000.
+    """
+
+    lab1 = rgb_to_lab(rgb1)
+    lab2 = rgb_to_lab(rgb2)
+
+    distance = deltaE_ciede2000(
+        lab1.reshape(1, 1, 3),
+        lab2.reshape(1, 1, 3)
     )
+
+    return float(distance[0, 0])
 
 
 def classify_color(rgb):
     """
-    Find the closest reference colour for an RGB value.
+    Find the closest perceptual colour reference.
     """
 
     closest_color = None
@@ -41,7 +61,10 @@ def classify_color(rgb):
 
     for color_name, reference_rgb in COLOR_REFERENCES.items():
 
-        distance = calculate_color_distance(rgb, reference_rgb)
+        distance = calculate_color_distance(
+            rgb,
+            reference_rgb
+        )
 
         if distance < minimum_distance:
             minimum_distance = distance
@@ -60,8 +83,8 @@ if __name__ == "__main__":
         (220, 40, 40),
     ]
 
-    print("\nENSTYRA - Colour Classification")
-    print("=" * 40)
+    print("\nENSTYRA - CIELAB Colour Classification")
+    print("=" * 45)
 
     for rgb in test_colors:
         result = classify_color(rgb)

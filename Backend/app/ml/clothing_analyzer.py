@@ -6,6 +6,7 @@ import torch
 from PIL import Image
 
 from app.ml.model_loader import load_fashion_model
+from app.ml.segmentation import generate_clothing_mask
 from app.ml.color_extractor import extract_dominant_colors
 from app.ml.color_classifier import classify_color
 
@@ -35,10 +36,10 @@ def analyze_clothing(image_path: str):
 
     image = Image.open(path).convert("RGB")
 
-    # 1. Load the FashionCLIP model.
+    # 1. Load FashionCLIP.
     model, processor, device = load_fashion_model()
 
-    # 2. Prepare the image and text descriptions.
+    # 2. Prepare image and category descriptions.
     inputs = processor(
         text=CANDIDATE_CATEGORIES,
         images=image,
@@ -63,17 +64,23 @@ def analyze_clothing(image_path: str):
         reverse=True
     )
 
-    # 4. Extract dominant colours.
+    # 4. Generate garment foreground mask.
+    print("\nGenerating clothing segmentation mask...")
+    clothing_mask = generate_clothing_mask(image)
+
+    # 5. Extract colours only from segmented pixels.
+    print("Extracting garment colours...")
+
     extracted_colors = extract_dominant_colors(
         str(path),
-        number_of_colors=5
+        number_of_colors=5,
+        mask=clothing_mask
     )
 
-    # 5. Convert RGB values into colour names.
+    # 6. Classify extracted colours.
     classified_colors = []
 
     for color in extracted_colors:
-
         color_name = classify_color(color["rgb"])
 
         classified_colors.append({
@@ -83,7 +90,7 @@ def analyze_clothing(image_path: str):
             "percentage": color["percentage"]
         })
 
-    # 6. Build the combined result.
+    # 7. Build analysis result.
     result = {
         "image": path.name,
         "category": {

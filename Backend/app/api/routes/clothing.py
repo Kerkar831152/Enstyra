@@ -1,8 +1,20 @@
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from io import BytesIO
+from pathlib import Path
+import tempfile
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+    UploadFile,
+    File
+)
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from PIL import Image, UnidentifiedImageError
 
 import cloudinary.api
 
@@ -16,6 +28,7 @@ from app.schemas.clothing_item import (
     ClothingItemUpdate,
     ClothingItemResponse
 )
+from app.ml.outfit_analyzer import analyze_outfit
 
 
 router = APIRouter(
@@ -24,9 +37,21 @@ router = APIRouter(
 )
 
 
+MAX_IMAGE_SIZE = 10 * 1024 * 1024
+
+ALLOWED_IMAGE_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp"
+}
+
+
 class CloudinaryImageAssociation(BaseModel):
     public_id: str
 
+
+# CREATE CLOTHING ITEM
 
 @router.post(
     "",
@@ -54,6 +79,8 @@ def create_clothing_item(
     return new_item
 
 
+# GET ALL USER CLOTHING ITEMS
+
 @router.get(
     "",
     response_model=list[ClothingItemResponse]
@@ -70,6 +97,8 @@ def get_my_clothing_items(
 
     return items
 
+
+# GET SINGLE CLOTHING ITEM
 
 @router.get(
     "/{item_id}",
@@ -95,6 +124,8 @@ def get_clothing_item(
 
     return item
 
+
+# UPDATE CLOTHING ITEM
 
 @router.put(
     "/{item_id}",
@@ -131,12 +162,75 @@ def update_clothing_item(
     return item
 
 
+# GENERATE CLOUDINARY UPLOAD SIGNATURE
+
 @router.post("/upload-signature")
 def get_upload_signature(
     current_user: User = Depends(get_current_user)
 ):
     return generate_upload_signature(current_user.id)
 
+
+# ANALYZE OUTFIT USING ML
+
+@router.post("/analyze-outfit")
+def analyze_uploaded_outfit(
+    image: UploadFile = File(...),
+    current_user: User = Depends(get_current_user)
+):
+    filename = image.filename or "upload.jpg"
+    extension = Path(filename).suffix.lower()
+
+    if extension not in ALLOWED_IMAGE_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported image format"
+        )
+
+    image_data = image.file.read(MAX_IMAGE_SIZE + 1)
+
+    if len(image_data) > MAX_IMAGE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image exceeds the 10 MB limit"
+        )
+
+    try:
+        with Image.open(BytesIO(image_data)) as uploaded_image:
+            uploaded_image.verify()
+
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image file"
+        )
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            suffix=extension,
+            delete=False
+        ) as temp_file:
+            temp_file.write(image_data)
+            temp_path = temp_file.name
+
+        analysis = analyze_outfit(temp_path)
+
+        return {
+            "message": "Outfit analysis completed successfully",
+            "user_id": current_user.id,
+            "analysis": analysis
+        }
+
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
+
+        image.file.close()
+
+
+# ASSOCIATE CLOUDINARY IMAGE WITH CLOTHING ITEM
 
 @router.post(
     "/{item_id}/image",
@@ -192,7 +286,7 @@ def associate_clothing_image(
             detail="Unsupported image format"
         )
 
-    if resource.get("bytes", 0) > 10 * 1024 * 1024:
+    if resource.get("bytes", 0) > MAX_IMAGE_SIZE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Image exceeds the 10 MB limit"
@@ -206,6 +300,8 @@ def associate_clothing_image(
 
     return item
 
+
+# DELETE CLOTHING ITEM
 
 @router.delete(
     "/{item_id}",

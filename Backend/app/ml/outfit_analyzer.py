@@ -25,12 +25,7 @@ MIN_GARMENT_AREA_PERCENT = 0.15
 
 
 def aggregate_colors(extracted_colors):
-    """
-    Combine colour clusters with the same classified name.
-
-    Percentages are summed and RGB values are weighted
-    by the original pixel percentages.
-    """
+    """Combine colour clusters with the same classified name."""
 
     groups = defaultdict(list)
 
@@ -41,7 +36,6 @@ def aggregate_colors(extracted_colors):
     aggregated = []
 
     for color_name, colors in groups.items():
-
         total_percentage = sum(
             color["percentage"] for color in colors
         )
@@ -75,7 +69,6 @@ def aggregate_colors(extracted_colors):
         reverse=True
     )
 
-    # Round percentages and correct rounding drift.
     if aggregated:
         for color in aggregated:
             color["percentage"] = round(
@@ -97,19 +90,26 @@ def aggregate_colors(extracted_colors):
     return aggregated
 
 
-def analyze_outfit(image_path: str):
+def analyze_outfit(image_path: str, verbose: bool = False):
+    """
+    Analyse a worn outfit and return detected garments and colours.
+
+    verbose=True prints progress for command-line testing.
+    verbose=False keeps API usage quiet.
+    """
 
     path = Path(image_path)
 
     if not path.is_file():
         raise FileNotFoundError(f"Image not found: {path}")
 
-    image = Image.open(path).convert("RGB")
+    with Image.open(path) as source:
+        image = source.convert("RGB")
 
-    print("ENSTYRA - Outfit Analysis")
-    print("=" * 45)
-
-    print("\nIdentifying individual garments...")
+    if verbose:
+        print("ENSTYRA - Outfit Analysis")
+        print("=" * 45)
+        print("\nIdentifying individual garments...")
 
     predictions = np.array(parse_clothing(image))
 
@@ -117,7 +117,6 @@ def analyze_outfit(image_path: str):
     garment_results = []
 
     for garment_name, class_id in GARMENT_CLASSES.items():
-
         mask_array = (
             predictions == class_id
         ).astype(np.uint8) * 255
@@ -134,7 +133,8 @@ def analyze_outfit(image_path: str):
         if area_percentage < MIN_GARMENT_AREA_PERCENT:
             continue
 
-        print(f"\nAnalysing {garment_name}...")
+        if verbose:
+            print(f"\nAnalysing {garment_name}...")
 
         mask = Image.fromarray(mask_array)
 
@@ -144,9 +144,7 @@ def analyze_outfit(image_path: str):
             mask=mask
         )
 
-        classified_colors = aggregate_colors(
-            extracted_colors
-        )
+        classified_colors = aggregate_colors(extracted_colors)
 
         garment_results.append({
             "name": garment_name,
@@ -162,29 +160,23 @@ def analyze_outfit(image_path: str):
 
 
 if __name__ == "__main__":
-
     if len(sys.argv) != 2:
         print(
             'Usage: python -m app.ml.outfit_analyzer "image-path"'
         )
         sys.exit(1)
 
-    analysis = analyze_outfit(sys.argv[1])
+    analysis = analyze_outfit(sys.argv[1], verbose=True)
 
     print("\n\nENSTYRA - OUTFIT ANALYSIS RESULTS")
     print("=" * 45)
 
     print(f"Image: {analysis['image']}")
-    print(
-        f"Garments detected: {analysis['garments_detected']}"
-    )
+    print(f"Garments detected: {analysis['garments_detected']}")
 
     for garment in analysis["garments"]:
-
         print(f"\n{garment['name'].upper()}")
-        print(
-            f"Area of image: {garment['area_percentage']}%"
-        )
+        print(f"Area of image: {garment['area_percentage']}%")
 
         for color in garment["dominant_colors"]:
             print(

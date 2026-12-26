@@ -3,31 +3,37 @@ from io import BytesIO
 from pathlib import Path
 import tempfile
 
+import cloudinary.api
+
 from fastapi import (
     APIRouter,
     Depends,
+    File,
     HTTPException,
+    Query,
     status,
-    UploadFile,
-    File
+    UploadFile
 )
+
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from PIL import Image, UnidentifiedImageError
-
-import cloudinary.api
 
 from app.api.routes.deps import get_current_user
 from app.core.database import get_db
 from app.core.cloudinary import generate_upload_signature
+
 from app.models.user import User
 from app.models.clothing_item import ClothingItem
+from app.models.outfit_analysis import OutfitAnalysis
+
 from app.schemas.clothing_item import (
     ClothingItemCreate,
     ClothingItemUpdate,
     ClothingItemResponse
 )
+
 from app.ml.outfit_analyzer import analyze_outfit
 
 
@@ -51,7 +57,9 @@ class CloudinaryImageAssociation(BaseModel):
     public_id: str
 
 
+# ==========================================
 # CREATE CLOTHING ITEM
+# ==========================================
 
 @router.post(
     "",
@@ -79,7 +87,9 @@ def create_clothing_item(
     return new_item
 
 
+# ==========================================
 # GET ALL USER CLOTHING ITEMS
+# ==========================================
 
 @router.get(
     "",
@@ -98,7 +108,38 @@ def get_my_clothing_items(
     return items
 
 
+# ==========================================
+# GET USER OUTFIT ANALYSIS HISTORY
+# ==========================================
+
+@router.get("/analyses")
+def get_my_outfit_analyses(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    analyses = db.scalars(
+        select(OutfitAnalysis)
+        .where(OutfitAnalysis.user_id == current_user.id)
+        .order_by(OutfitAnalysis.created_at.desc())
+        .limit(limit)
+    ).all()
+
+    return [
+        {
+            "analysis_id": analysis.id,
+            "user_id": analysis.user_id,
+            "original_filename": analysis.original_filename,
+            "created_at": analysis.created_at,
+            "analysis": analysis.analysis_data
+        }
+        for analysis in analyses
+    ]
+
+
+# ==========================================
 # GET SINGLE CLOTHING ITEM
+# ==========================================
 
 @router.get(
     "/{item_id}",
@@ -125,7 +166,9 @@ def get_clothing_item(
     return item
 
 
+# ==========================================
 # UPDATE CLOTHING ITEM
+# ==========================================
 
 @router.put(
     "/{item_id}",
@@ -162,7 +205,9 @@ def update_clothing_item(
     return item
 
 
+# ==========================================
 # GENERATE CLOUDINARY UPLOAD SIGNATURE
+# ==========================================
 
 @router.post("/upload-signature")
 def get_upload_signature(
@@ -171,12 +216,16 @@ def get_upload_signature(
     return generate_upload_signature(current_user.id)
 
 
+# ==========================================
 # ANALYZE OUTFIT USING ML
+# AND SAVE RESULTS IN POSTGRESQL
+# ==========================================
 
 @router.post("/analyze-outfit")
 def analyze_uploaded_outfit(
     image: UploadFile = File(...),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
     filename = image.filename or "upload.jpg"
     extension = Path(filename).suffix.lower()
@@ -215,13 +264,34 @@ def analyze_uploaded_outfit(
             temp_file.write(image_data)
             temp_path = temp_file.name
 
+        # Run ML analysis
         analysis = analyze_outfit(temp_path)
 
+        # Preserve original filename
+        analysis["image"] = filename
+
+        # Create database record
+        saved_analysis = OutfitAnalysis(
+            user_id=current_user.id,
+            original_filename=filename,
+            analysis_data=analysis
+        )
+
+        # Save in PostgreSQL
+        db.add(saved_analysis)
+        db.commit()
+        db.refresh(saved_analysis)
+
         return {
-            "message": "Outfit analysis completed successfully",
+            "message": "Outfit analysis completed and saved successfully",
+            "analysis_id": saved_analysis.id,
             "user_id": current_user.id,
             "analysis": analysis
         }
+
+    except Exception:
+        db.rollback()
+        raise
 
     finally:
         if temp_path:
@@ -230,7 +300,9 @@ def analyze_uploaded_outfit(
         image.file.close()
 
 
+# ==========================================
 # ASSOCIATE CLOUDINARY IMAGE WITH CLOTHING ITEM
+# ==========================================
 
 @router.post(
     "/{item_id}/image",
@@ -272,6 +344,7 @@ def associate_clothing_image(
             public_id,
             resource_type="image"
         )
+
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -301,7 +374,9 @@ def associate_clothing_image(
     return item
 
 
+# ==========================================
 # DELETE CLOTHING ITEM
+# ==========================================
 
 @router.delete(
     "/{item_id}",

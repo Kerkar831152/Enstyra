@@ -38,6 +38,7 @@ from app.schemas.clothing_item import (
 
 from app.ml.outfit_analyzer import analyze_outfit
 from app.ml.clothing_analyzer import analyze_clothing
+from app.ml.recommendation.outfit_recommender import recommend_outfits
 
 
 router = APIRouter(
@@ -145,6 +146,85 @@ def get_my_outfit_analyses(
         }
         for analysis in analyses
     ]
+
+
+# ==========================================
+# GENERATE WARDROBE RECOMMENDATIONS
+# ==========================================
+
+@router.get("/recommendations")
+def get_wardrobe_recommendations(
+    top_k: int = Query(default=5, ge=1, le=10),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    # Fetch only the authenticated user's wardrobe.
+    wardrobe_items = db.scalars(
+        select(ClothingItem)
+        .where(ClothingItem.user_id == current_user.id)
+        .order_by(ClothingItem.created_at.desc())
+    ).all()
+
+    # The recommendation model requires images.
+    usable_items = [
+        {
+            "id": item.id,
+            "name": item.name,
+            "category": item.category,
+            "color": item.color,
+            "pattern": item.pattern,
+            "season": item.season,
+            "image_url": item.image_url
+        }
+        for item in wardrobe_items
+        if item.image_url
+    ]
+
+    skipped_items = len(wardrobe_items) - len(usable_items)
+
+    if len(usable_items) < 2:
+        return {
+            "message": (
+                "Add at least two clothing items with images "
+                "to receive recommendations."
+            ),
+            "recommendations": [],
+            "skipped_items": skipped_items
+        }
+
+    try:
+        result = recommend_outfits(
+            usable_items,
+            top_k=top_k
+        )
+
+        result["skipped_items"] = skipped_items
+
+        return result
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Recommendation model files are missing."
+        ) from exc
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The recommendation model could not run."
+        ) from exc
+
+    except (ValueError, URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unable to process wardrobe images for recommendations."
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while generating recommendations."
+        ) from exc
 
 
 # ==========================================
@@ -274,13 +354,10 @@ def analyze_uploaded_outfit(
             temp_file.write(image_data)
             temp_path = temp_file.name
 
-        # Run full outfit analysis.
         analysis = analyze_outfit(temp_path)
 
-        # Preserve original filename.
         analysis["image"] = filename
 
-        # Create database record.
         saved_analysis = OutfitAnalysis(
             user_id=current_user.id,
             original_filename=filename,
@@ -358,11 +435,11 @@ def associate_clothing_image(
             resource_type="image"
         )
 
-    except Exception:
+    except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unable to verify the uploaded image"
-        )
+        ) from exc
 
     image_format = resource.get("format", "").lower()
 
@@ -390,11 +467,11 @@ def associate_clothing_image(
         with urlopen(request, timeout=30) as response:
             image_bytes = response.read(MAX_IMAGE_SIZE + 1)
 
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError) as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Unable to retrieve the uploaded image"
-        )
+        ) from exc
 
     if len(image_bytes) > MAX_IMAGE_SIZE:
         raise HTTPException(
@@ -407,11 +484,11 @@ def associate_clothing_image(
         with Image.open(BytesIO(image_bytes)) as uploaded_image:
             uploaded_image.verify()
 
-    except (UnidentifiedImageError, OSError):
+    except (UnidentifiedImageError, OSError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid image file"
-        )
+        ) from exc
 
     # 6. Save image temporarily for ML inference.
     temp_path = None
@@ -447,13 +524,13 @@ def associate_clothing_image(
 
         return item
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Clothing analysis failed. Please try again."
-        )
+        ) from exc
 
     finally:
         if temp_path:

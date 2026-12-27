@@ -1,5 +1,5 @@
 
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   BarChart3,
@@ -16,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  RefreshCw,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -23,6 +24,7 @@ import useAuth from '../hooks/useAuth.js'
 import useWardrobe from '../hooks/useWardrobe.js'
 import api from '../services/api.js'
 import { categories, outfitIdeas, trendColours } from '../data/demoData.js'
+
 
 function PageIntro({ label, title, description, action }) {
   return (
@@ -36,6 +38,7 @@ function PageIntro({ label, title, description, action }) {
     </header>
   )
 }
+
 
 function ClothingCard({ item, onEdit }) {
   return (
@@ -59,11 +62,16 @@ function ClothingCard({ item, onEdit }) {
   )
 }
 
+
 function OutfitCard({ outfit, saved, onSave }) {
   return (
     <article className="outfit-card">
       <div className="outfit-photo">
-        <img src={outfit.image} alt={`${outfit.name} inspiration`} loading="lazy" />
+        <img
+          src={outfit.image}
+          alt={`${outfit.name} inspiration`}
+          loading="lazy"
+        />
         <span className="outfit-type">{outfit.type}</span>
         <button
           aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
@@ -77,12 +85,129 @@ function OutfitCard({ outfit, saved, onSave }) {
         <h3>{outfit.name}</h3>
         <p>{outfit.note}</p>
         <div>
-          {outfit.pieces.map((piece) => <span key={piece}>{piece}</span>)}
+          {outfit.pieces.map((piece) => (
+            <span key={piece}>{piece}</span>
+          ))}
         </div>
       </div>
     </article>
   )
 }
+
+
+// Displays one outfit returned by the FitCheck recommendation model.
+function AIOutfitCard({ outfit, index, saved, onSave }) {
+  const items = outfit.items || []
+  const leastCompatible = outfit.least_compatible_item
+  const score = Number(outfit.compatibility_score || 0)
+  const outfitId =
+    items.map((item) => item.id).join('-') || `outfit-${index}`
+
+  const outfitName = items
+    .map((item) => item.category)
+    .filter(Boolean)
+    .join(' + ')
+
+  return (
+    <article className="outfit-card">
+      <div
+        className="outfit-photo"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${Math.max(1, Math.min(items.length, 2))}, minmax(0, 1fr))`,
+          gap: '3px',
+          overflow: 'hidden',
+          position: 'relative',
+        }}
+      >
+        {items.slice(0, 2).map((item) => (
+          <img
+            key={item.id}
+            src={item.image_url}
+            alt={item.name}
+            loading="lazy"
+            style={{
+              width: '100%',
+              height: '100%',
+              minHeight: '220px',
+              objectFit: 'cover',
+            }}
+          />
+        ))}
+
+        {items.length > 2 && (
+          <span
+            style={{
+              position: 'absolute',
+              bottom: '12px',
+              left: '12px',
+              background: 'rgba(0,0,0,0.7)',
+              color: '#fff',
+              padding: '6px 10px',
+              borderRadius: '20px',
+              fontSize: '12px',
+            }}
+          >
+            +{items.length - 2} more pieces
+          </span>
+        )}
+
+        <span className="outfit-type">AI GENERATED</span>
+
+        <button
+          aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
+          onClick={() => onSave(outfitId)}
+          className={saved ? 'save-outfit saved' : 'save-outfit'}
+        >
+          <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+
+      <div className="outfit-info">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <h3>{outfitName || `Outfit ${index + 1}`}</h3>
+          <strong
+            style={{
+              whiteSpace: 'nowrap',
+              fontSize: '14px',
+            }}
+          >
+            {score.toFixed(1)}%
+          </strong>
+        </div>
+
+        <p>{items.length} pieces selected from your wardrobe.</p>
+
+        <div>
+          {items.map((item) => (
+            <span key={item.id}>{item.name}</span>
+          ))}
+        </div>
+
+        {leastCompatible && (
+          <p
+            style={{
+              marginTop: '12px',
+              fontSize: '12px',
+              opacity: 0.8,
+            }}
+          >
+            <strong>AI compatibility insight:</strong>{' '}
+            {leastCompatible.name} has the lowest contribution to this combination.
+          </p>
+        )}
+      </div>
+    </article>
+  )
+}
+
 
 function ItemDialog({ item, onClose, onSave, onDelete }) {
   const [name, setName] = useState(item?.name || '')
@@ -109,13 +234,22 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
       className="modal-backdrop"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <section className="item-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      <section
+        className="item-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dialog-title"
+      >
         <header>
           <div>
             <p className="eyebrow">YOUR DIGITAL CLOSET</p>
             <h2 id="dialog-title">{item ? 'Edit this piece' : 'Add a piece'}</h2>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close dialog">
+          <button
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Close dialog"
+          >
             <X size={18} />
           </button>
         </header>
@@ -135,8 +269,13 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
           <div className="form-row">
             <label className="form-field">
               <span>Category</span>
-              <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                {categories.slice(1).map((value) => <option key={value}>{value}</option>)}
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                {categories.slice(1).map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
               </select>
             </label>
 
@@ -171,6 +310,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
   )
 }
 
+
 export function Dashboard() {
   const { user } = useAuth()
   const [items] = useWardrobe()
@@ -183,7 +323,11 @@ export function Dashboard() {
         ? current.filter((value) => value !== id)
         : [...current, id]
     )
-    toast.success(saved.includes(id) ? 'Removed from saved outfits' : 'Outfit saved for later')
+    toast.success(
+      saved.includes(id)
+        ? 'Removed from saved outfits'
+        : 'Outfit saved for later'
+    )
   }
 
   return (
@@ -192,12 +336,16 @@ export function Dashboard() {
         <div>
           <p className="eyebrow">YOUR PERSONAL STYLE SPACE</p>
           <h1>Good morning, {firstName}.</h1>
-          <p>A fresh day, a familiar wardrobe, and new ways to bring them together.</p>
+          <p>
+            A fresh day, a familiar wardrobe, and new ways to bring them together.
+          </p>
           <div className="welcome-actions">
             <Link className="button button-dark" to="/recommendations">
               Explore today’s outfits <ArrowRight size={15} />
             </Link>
-            <Link className="text-link" to="/wardrobe">Visit your wardrobe</Link>
+            <Link className="text-link" to="/wardrobe">
+              Visit your wardrobe
+            </Link>
           </div>
         </div>
         <img
@@ -207,16 +355,38 @@ export function Dashboard() {
       </section>
 
       <section className="stats-grid">
-        <article><Shirt /><small>Pieces in your wardrobe</small><strong>{items.length}</strong><span>Growing at your pace</span></article>
-        <article><Sparkles /><small>Outfit ideas</small><strong>12</strong><span>Inspired by your closet</span></article>
-        <article><Heart /><small>Most-worn category</small><strong>Tops</strong><span>8 pieces in rotation</span></article>
-        <article><Leaf /><small>Your style direction</small><strong>Soft classic</strong><span>Based on your preferences</span></article>
+        <article>
+          <Shirt />
+          <small>Pieces in your wardrobe</small>
+          <strong>{items.length}</strong>
+          <span>Growing at your pace</span>
+        </article>
+        <article>
+          <Sparkles />
+          <small>Outfit ideas</small>
+          <strong>AI</strong>
+          <span>Powered by your wardrobe</span>
+        </article>
+        <article>
+          <Heart />
+          <small>Most-worn category</small>
+          <strong>Tops</strong>
+          <span>8 pieces in rotation</span>
+        </article>
+        <article>
+          <Leaf />
+          <small>Your style direction</small>
+          <strong>Soft classic</strong>
+          <span>Based on your preferences</span>
+        </article>
       </section>
 
       <section className="page-section">
         <div className="section-title">
           <h2>Recently in your wardrobe</h2>
-          <Link to="/wardrobe">See all pieces <ArrowRight size={14} /></Link>
+          <Link to="/wardrobe">
+            See all pieces <ArrowRight size={14} />
+          </Link>
         </div>
         <div className="mini-wardrobe">
           {items.slice(0, 4).map((item) => (
@@ -232,7 +402,9 @@ export function Dashboard() {
       <section className="page-section">
         <div className="section-title">
           <h2>A few ways to wear it</h2>
-          <Link to="/recommendations">See outfit ideas <ArrowRight size={14} /></Link>
+          <Link to="/recommendations">
+            See outfit ideas <ArrowRight size={14} />
+          </Link>
         </div>
         <div className="outfit-grid dashboard-outfits">
           {outfitIdeas.slice(0, 2).map((outfit) => (
@@ -248,10 +420,17 @@ export function Dashboard() {
 
       <section className="dashboard-trend">
         <div>
-          <p className="eyebrow"><Sparkles size={13} /> THE TREND EDIT · SAMPLE INSIGHTS</p>
+          <p className="eyebrow">
+            <Sparkles size={13} /> THE TREND EDIT · SAMPLE INSIGHTS
+          </p>
           <h2>Soft neutrals, worn your way.</h2>
-          <p>A little inspiration from this season’s quieter palette. Pair it with the pieces that already feel like you.</p>
-          <Link to="/trends" className="text-link">Explore the trend edit <ArrowRight size={14} /></Link>
+          <p>
+            A little inspiration from this season’s quieter palette. Pair it
+            with the pieces that already feel like you.
+          </p>
+          <Link to="/trends" className="text-link">
+            Explore the trend edit <ArrowRight size={14} />
+          </Link>
         </div>
         <div className="swatch-row">
           {trendColours.map((trend) => (
@@ -266,8 +445,9 @@ export function Dashboard() {
   )
 }
 
+
 export function Wardrobe() {
-  const [items, setItems] = useWardrobe()
+  const [items, , refresh, loading, error] = useWardrobe()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All items')
   const [colour, setColour] = useState('All colours')
@@ -280,25 +460,54 @@ export function Wardrobe() {
       (item) =>
         (category === 'All items' || item.category === category) &&
         (colour === 'All colours' || item.colour === colour) &&
-        `${item.name} ${item.category} ${item.colour}`.toLowerCase().includes(search.toLowerCase())
+        `${item.name} ${item.category} ${item.colour}`
+          .toLowerCase()
+          .includes(search.toLowerCase())
     ),
     [items, search, category, colour]
   )
 
-  function saveItem(item) {
-    setItems((current) =>
-      current.some((existing) => existing.id === item.id)
-        ? current.map((existing) => existing.id === item.id ? item : existing)
-        : [item, ...current]
-    )
-    setDialog(null)
-    toast.success('Wardrobe updated')
+  async function saveItem(item) {
+    try {
+      if (item.id && items.some((existing) => existing.id === item.id)) {
+        await api.put(`/clothing/${item.id}`, {
+          name: item.name,
+          category: item.category,
+          color: item.colour,
+          pattern: item.pattern || null,
+          season: item.season || null,
+        })
+      } else {
+        await api.post('/clothing', {
+          name: item.name,
+          category: item.category,
+          color: item.colour,
+          pattern: null,
+          season: null,
+        })
+      }
+
+      await refresh()
+      setDialog(null)
+      toast.success('Wardrobe updated')
+    } catch (err) {
+      toast.error(
+        err.response?.data?.detail || 'Could not save this clothing item.'
+      )
+    }
   }
 
-  function deleteItem(id) {
-    setItems((current) => current.filter((item) => item.id !== id))
-    setDialog(null)
-    toast.success('Piece removed from your wardrobe')
+  async function deleteItem(id) {
+    try {
+      await api.delete(`/clothing/${id}`)
+      await refresh()
+      setDialog(null)
+      toast.success('Piece removed from your wardrobe')
+    } catch (err) {
+      toast.error(
+        err.response?.data?.detail || 'Could not delete this clothing item.'
+      )
+    }
   }
 
   return (
@@ -308,9 +517,9 @@ export function Wardrobe() {
         title="Your wardrobe."
         description={`${items.length} pieces, and plenty of ways to make them feel new.`}
         action={
-          <button className="button button-dark" onClick={() => setDialog({})}>
+          <Link className="button button-dark" to="/upload">
             <Plus size={16} /> Add a piece
-          </button>
+          </Link>
         }
       />
 
@@ -326,28 +535,57 @@ export function Wardrobe() {
 
         <label>
           Category
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {categories.map((value) => <option key={value}>{value}</option>)}
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            {categories.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
           </select>
         </label>
 
         <label>
           Colour
-          <select value={colour} onChange={(e) => setColour(e.target.value)}>
-            {colours.map((value) => <option key={value}>{value}</option>)}
+          <select
+            value={colour}
+            onChange={(e) => setColour(e.target.value)}
+          >
+            {colours.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
           </select>
         </label>
       </div>
 
       <p className="results-count">
         {filtered.length} pieces <span>·</span>
-        {' '}{category === 'All items' ? 'Showing everything' : `Showing ${category.toLowerCase()}`}
+        {' '}
+        {category === 'All items'
+          ? 'Showing everything'
+          : `Showing ${category.toLowerCase()}`}
       </p>
 
-      {filtered.length ? (
+      {loading ? (
+        <div className="empty-state">
+          <p>Loading your wardrobe...</p>
+        </div>
+      ) : error ? (
+        <div className="empty-state">
+          <h2>Could not load your wardrobe</h2>
+          <p>{error}</p>
+          <button className="button button-outline" onClick={refresh}>
+            <RefreshCw size={15} /> Try again
+          </button>
+        </div>
+      ) : filtered.length ? (
         <div className="wardrobe-grid">
           {filtered.map((item) => (
-            <ClothingCard key={item.id} item={item} onEdit={setDialog} />
+            <ClothingCard
+              key={item.id}
+              item={item}
+              onEdit={setDialog}
+            />
           ))}
         </div>
       ) : (
@@ -379,6 +617,7 @@ export function Wardrobe() {
     </div>
   )
 }
+
 
 export function Upload() {
   const inputRef = useRef(null)
@@ -421,7 +660,11 @@ export function Upload() {
     })
 
     if (!name) {
-      setName(selected.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' '))
+      setName(
+        selected.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[-_]/g, ' ')
+      )
     }
   }
 
@@ -595,7 +838,9 @@ export function Upload() {
             disabled={uploading}
           />
 
-          {error && <p role="alert" className="form-error">{error}</p>}
+          {error && (
+            <p role="alert" className="form-error">{error}</p>
+          )}
 
           {file && (
             <form className="upload-details" onSubmit={saveUpload}>
@@ -640,7 +885,9 @@ export function Upload() {
                 type="submit"
                 disabled={uploading}
               >
-                {uploading ? 'Uploading and analysing...' : 'Add to wardrobe'}
+                {uploading
+                  ? 'Uploading and analysing...'
+                  : 'Add to wardrobe'}
                 {!uploading && <ArrowRight size={15} />}
               </button>
             </form>
@@ -693,14 +940,77 @@ export function Upload() {
   )
 }
 
-export function Recommendations() {
-  const [filter, setFilter] = useState('All looks')
-  const [saved, setSaved] = useState([])
-  const filters = ['All looks', 'Everyday', 'Workwear', 'Weekend']
 
-  const visible = outfitIdeas.filter(
-    (outfit) => filter === 'All looks' || outfit.type === filter
-  )
+export function Recommendations() {
+  const [recommendations, setRecommendations] = useState([])
+  const [saved, setSaved] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  // Used by the manual refresh and retry buttons.
+  const loadRecommendations = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await api.get('/clothing/recommendations', {
+        params: { top_k: 5 },
+        timeout: 180000,
+      })
+
+      setRecommendations(response.data.recommendations || [])
+      setMessage(response.data.message || '')
+    } catch (err) {
+      const detail = err.response?.data?.detail
+
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : 'Unable to generate outfit recommendations. Please try again.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // Initial recommendations request.
+  // Initial loading is already true, so no synchronous state update is needed here.
+  useEffect(() => {
+    let active = true
+
+    async function fetchRecommendations() {
+      try {
+        const response = await api.get('/clothing/recommendations', {
+          params: { top_k: 5 },
+          timeout: 180000,
+        })
+
+        if (!active) return
+
+        setRecommendations(response.data.recommendations || [])
+        setMessage(response.data.message || '')
+      } catch (err) {
+        if (!active) return
+
+        const detail = err.response?.data?.detail
+
+        setError(
+          typeof detail === 'string'
+            ? detail
+            : 'Unable to generate outfit recommendations. Please try again.'
+        )
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    fetchRecommendations()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   function save(id) {
     const wasSaved = saved.includes(id)
@@ -711,59 +1021,115 @@ export function Recommendations() {
         : [...current, id]
     )
 
-    toast.success(wasSaved ? 'Removed from saved outfits' : 'Outfit saved for later')
+    toast.success(
+      wasSaved ? 'Removed from saved outfits' : 'Outfit saved for later'
+    )
   }
 
   return (
     <div className="page-stack">
       <PageIntro
-        label="STYLING STARTS HERE"
+        label="AI-POWERED STYLING"
         title="Outfits for you."
-        description="Fresh combinations built from pieces you already have in your wardrobe."
-        action={<span className="demo-badge"><Sparkles size={14} /> DEMO SUGGESTIONS</span>}
+        description="Personalised combinations generated from the clothes in your digital wardrobe."
+        action={
+          <button
+            className="button button-outline"
+            onClick={loadRecommendations}
+            disabled={loading}
+          >
+            <Sparkles size={15} />
+            {loading ? 'Generating...' : 'Refresh suggestions'}
+          </button>
+        }
       />
 
       <div className="demo-banner">
         <Sparkles size={17} />
         <p>
-          <strong>Your wardrobe, in a new light.</strong>
+          <strong>Your wardrobe, intelligently combined.</strong>
           <br />
-          These are sample outfit ideas based on demo wardrobe data — not generated by an AI stylist.
+          ENSTYRA uses image and text embeddings with the FitCheck Outfit Transformer to score outfit compatibility.
         </p>
-        <Link to="/wardrobe">See my pieces <ArrowRight size={14} /></Link>
+        <Link to="/wardrobe">
+          See my pieces <ArrowRight size={14} />
+        </Link>
       </div>
 
-      <div className="filter-tabs">
-        {filters.map((item) => (
-          <button
-            key={item}
-            onClick={() => setFilter(item)}
-            className={filter === item ? 'selected' : ''}
-          >
-            {item}
+      {loading && (
+        <div className="empty-state">
+          <Sparkles size={24} />
+          <h2>Finding your combinations...</h2>
+          <p>
+            Our AI stylist is analysing your wardrobe. This may take a little longer the first time.
+          </p>
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="empty-state">
+          <CircleHelp size={24} />
+          <h2>Recommendations unavailable</h2>
+          <p>{error}</p>
+          <button className="button button-dark" onClick={loadRecommendations}>
+            Try again <ArrowRight size={15} />
           </button>
-        ))}
-      </div>
+        </div>
+      )}
 
-      <div className="outfit-grid">
-        {visible.map((outfit) => (
-          <OutfitCard
-            key={outfit.id}
-            outfit={outfit}
-            saved={saved.includes(outfit.id)}
-            onSave={save}
-          />
-        ))}
-      </div>
+      {!loading && !error && recommendations.length === 0 && (
+        <div className="empty-state">
+          <Shirt size={24} />
+          <h2>No combinations yet</h2>
+          <p>
+            {message || 'Add at least two clothing items with uploaded images to generate recommendations.'}
+          </p>
+          <Link className="button button-dark" to="/upload">
+            Add clothing <ArrowRight size={15} />
+          </Link>
+        </div>
+      )}
 
-      {saved.length > 0 && (
-        <p className="saved-note">
-          <Heart size={14} fill="currentColor" /> {saved.length} saved in this session
-        </p>
+      {!loading && !error && recommendations.length > 0 && (
+        <>
+          <div className="filter-tabs">
+            <span>
+              {recommendations.length} AI-generated outfit combinations
+            </span>
+          </div>
+
+          <div className="outfit-grid">
+            {recommendations.map((outfit, index) => {
+              const outfitId =
+                outfit.items?.map((item) => item.id).join('-') ||
+                `outfit-${index}`
+
+              return (
+                <AIOutfitCard
+                  key={outfitId}
+                  outfit={outfit}
+                  index={index}
+                  saved={saved.includes(outfitId)}
+                  onSave={save}
+                />
+              )
+            })}
+          </div>
+
+          {saved.length > 0 && (
+            <p className="saved-note">
+              <Heart size={14} fill="currentColor" />{' '}
+              {saved.length} saved in this session
+            </p>
+          )}
+
+          {message && <p className="helper-text">{message}</p>}
+        </>
       )}
     </div>
   )
 }
+
 
 export function Trends() {
   const styles = [
@@ -814,7 +1180,10 @@ export function Trends() {
         <div className="trend-colours">
           {trendColours.map((trend, i) => (
             <article key={trend.name}>
-              <span className="colour-swatch" style={{ background: trend.colour }}>
+              <span
+                className="colour-swatch"
+                style={{ background: trend.colour }}
+              >
                 <small>0{i + 1}</small>
               </span>
               <div>
@@ -838,7 +1207,11 @@ export function Trends() {
         <div className="trend-styles">
           {styles.map((style) => (
             <article key={style.name}>
-              <img src={style.image} alt={`${style.name} fashion inspiration`} loading="lazy" />
+              <img
+                src={style.image}
+                alt={`${style.name} fashion inspiration`}
+                loading="lazy"
+              />
               <h3>{style.name}</h3>
               <p>{style.note}</p>
             </article>
@@ -853,11 +1226,14 @@ export function Trends() {
           <br />
           Trends are most useful when they help you see the pieces you love in a different way.
         </p>
-        <Link to="/recommendations">Find your combination <ArrowRight size={14} /></Link>
+        <Link to="/recommendations">
+          Find your combination <ArrowRight size={14} />
+        </Link>
       </div>
     </div>
   )
 }
+
 
 const styleChoices = [
   'Relaxed classic',
@@ -876,9 +1252,12 @@ const paletteChoices = [
   'A little of everything',
 ]
 
+
 function readPreferences() {
   try {
-    return JSON.parse(localStorage.getItem('enstyra-demo-preferences') || 'null') || {
+    return JSON.parse(
+      localStorage.getItem('enstyra-demo-preferences') || 'null'
+    ) || {
       styles: ['Relaxed classic', 'Minimal'],
       colours: ['Neutrals', 'Earth tones'],
       occasion: 'A little bit of everything',
@@ -891,6 +1270,7 @@ function readPreferences() {
     }
   }
 }
+
 
 export function Profile() {
   const { user, updateName } = useAuth()
@@ -911,10 +1291,15 @@ export function Profile() {
   function save(event) {
     event.preventDefault()
 
-    if (!name.trim()) return toast.error('Please enter your name')
+    if (!name.trim()) {
+      return toast.error('Please enter your name')
+    }
 
     updateName(name.trim())
-    localStorage.setItem('enstyra-demo-preferences', JSON.stringify(preferences))
+    localStorage.setItem(
+      'enstyra-demo-preferences',
+      JSON.stringify(preferences)
+    )
     toast.success('Your style preferences are saved')
   }
 
@@ -934,7 +1319,9 @@ export function Profile() {
       <div className="profile-layout">
         <form className="profile-card" onSubmit={save}>
           <div className="profile-identity">
-            <span className="profile-avatar">{(name || 'A').slice(0, 1).toUpperCase()}</span>
+            <span className="profile-avatar">
+              {(name || 'A').slice(0, 1).toUpperCase()}
+            </span>
             <div>
               <h2>{name || 'Your profile'}</h2>
               <p>{user?.email}</p>
@@ -944,7 +1331,10 @@ export function Profile() {
 
           <label className="form-field">
             <span>Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
 
           <section className="preference-group">
@@ -956,9 +1346,13 @@ export function Profile() {
                   type="button"
                   key={choice}
                   onClick={() => toggle('styles', choice)}
-                  className={preferences.styles.includes(choice) ? 'chosen' : ''}
+                  className={
+                    preferences.styles.includes(choice) ? 'chosen' : ''
+                  }
                 >
-                  {preferences.styles.includes(choice) && <Check size={12} />}
+                  {preferences.styles.includes(choice) && (
+                    <Check size={12} />
+                  )}
                   {choice}
                 </button>
               ))}
@@ -974,9 +1368,13 @@ export function Profile() {
                   type="button"
                   key={choice}
                   onClick={() => toggle('colours', choice)}
-                  className={preferences.colours.includes(choice) ? 'chosen' : ''}
+                  className={
+                    preferences.colours.includes(choice) ? 'chosen' : ''
+                  }
                 >
-                  {preferences.colours.includes(choice) && <Check size={12} />}
+                  {preferences.colours.includes(choice) && (
+                    <Check size={12} />
+                  )}
                   {choice}
                 </button>
               ))}
@@ -987,7 +1385,12 @@ export function Profile() {
             <span>What are you usually dressing for?</span>
             <select
               value={preferences.occasion}
-              onChange={(e) => setPreferences({ ...preferences, occasion: e.target.value })}
+              onChange={(e) =>
+                setPreferences({
+                  ...preferences,
+                  occasion: e.target.value,
+                })
+              }
             >
               <option>A little bit of everything</option>
               <option>Work and weekdays</option>
@@ -1004,7 +1407,10 @@ export function Profile() {
         <aside className="profile-aside">
           <Sparkles size={20} />
           <h3>Your style, your call.</h3>
-          <p>Your personal taste is always the most important signal. Preferences are stored only in this browser demo.</p>
+          <p>
+            Your personal taste is always the most important signal.
+            Preferences are stored only in this browser demo.
+          </p>
           <img
             src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=650&q=85"
             alt="Personal style inspiration"
@@ -1014,6 +1420,7 @@ export function Profile() {
     </div>
   )
 }
+
 
 export function Settings() {
   const { user, signOut } = useAuth()
@@ -1037,15 +1444,26 @@ export function Settings() {
         <section>
           <p className="eyebrow">ACCOUNT DETAILS</p>
           <div>
-            <span><strong>Name</strong><small>{user?.name}</small></span>
-            <Link to="/profile">Edit profile <ChevronRight size={14} /></Link>
+            <span>
+              <strong>Name</strong>
+              <small>{user?.name}</small>
+            </span>
+            <Link to="/profile">
+              Edit profile <ChevronRight size={14} />
+            </Link>
           </div>
           <div>
-            <span><strong>Email address</strong><small>{user?.email}</small></span>
+            <span>
+              <strong>Email address</strong>
+              <small>{user?.email}</small>
+            </span>
             <span className="demo-badge">DEMO ACCOUNT</span>
           </div>
           <div>
-            <span><strong>Password</strong><small>Never displayed</small></span>
+            <span>
+              <strong>Password</strong>
+              <small>Never displayed</small>
+            </span>
             <span>Protected</span>
           </div>
         </section>
@@ -1084,6 +1502,7 @@ export function Settings() {
     </div>
   )
 }
+
 
 export function NotFound() {
   return (

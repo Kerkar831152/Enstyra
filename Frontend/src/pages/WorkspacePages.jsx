@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
-  BarChart3,
   Check,
   ChevronRight,
   CircleHelp,
@@ -421,16 +420,13 @@ export function Dashboard() {
       <section className="dashboard-trend">
         <div>
           <p className="eyebrow">
-            <Sparkles size={13} /> THE TREND EDIT · SAMPLE INSIGHTS
+            <Sparkles size={13} /> SEASONAL COLOUR NOTES · SAMPLE INSIGHTS
           </p>
           <h2>Soft neutrals, worn your way.</h2>
           <p>
             A little inspiration from this season’s quieter palette. Pair it
             with the pieces that already feel like you.
           </p>
-          <Link to="/trends" className="text-link">
-            Explore the trend edit <ArrowRight size={14} />
-          </Link>
         </div>
         <div className="swatch-row">
           {trendColours.map((trend) => (
@@ -914,7 +910,7 @@ export function Upload() {
               <b>02</b>
               <div>
                 <strong>AI analyses your clothing</strong>
-                <p>FashionCLIP identifies the garment category and colour information.</p>
+                <p>ENSTYRA analyses the image while preserving the category you choose.</p>
               </div>
             </li>
             <li>
@@ -1126,110 +1122,6 @@ export function Recommendations() {
           {message && <p className="helper-text">{message}</p>}
         </>
       )}
-    </div>
-  )
-}
-
-
-export function Trends() {
-  const styles = [
-    {
-      name: 'Relaxed tailoring',
-      note: 'Easy shapes, considered proportions',
-      image: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=700&q=85',
-    },
-    {
-      name: 'Everyday layers',
-      note: 'Light layers with room to move',
-      image: 'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=700&q=85',
-    },
-    {
-      name: 'Thoughtful classics',
-      note: 'Familiar pieces, worn differently',
-      image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=700&q=85',
-    },
-  ]
-
-  return (
-    <div className="page-stack">
-      <PageIntro
-        label="A LITTLE INSPIRATION"
-        title="The trend edit."
-        description="A softer look at what’s showing up in fashion — and how it might work with your wardrobe."
-        action={<span className="sample-badge">● SAMPLE INSIGHTS</span>}
-      />
-
-      <div className="demo-banner">
-        <BarChart3 size={17} />
-        <p>
-          <strong>Fashion signals, thoughtfully considered.</strong>
-          <br />
-          This page contains illustrative sample content — not live trend data or personalised analysis.
-        </p>
-      </div>
-
-      <section className="page-section">
-        <div className="section-title">
-          <div>
-            <p className="eyebrow">COLOUR NOTES</p>
-            <h2>Colours to keep close.</h2>
-          </div>
-          <small>A palette to inspire, not prescribe</small>
-        </div>
-
-        <div className="trend-colours">
-          {trendColours.map((trend, i) => (
-            <article key={trend.name}>
-              <span
-                className="colour-swatch"
-                style={{ background: trend.colour }}
-              >
-                <small>0{i + 1}</small>
-              </span>
-              <div>
-                <h3>{trend.name}</h3>
-                <p>{trend.detail}</p>
-                <small>{trend.signal}</small>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="page-section">
-        <div className="section-title">
-          <div>
-            <p className="eyebrow">STYLE DIRECTIONS</p>
-            <h2>Ideas in the air.</h2>
-          </div>
-        </div>
-
-        <div className="trend-styles">
-          {styles.map((style) => (
-            <article key={style.name}>
-              <img
-                src={style.image}
-                alt={`${style.name} fashion inspiration`}
-                loading="lazy"
-              />
-              <h3>{style.name}</h3>
-              <p>{style.note}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <div className="closet-prompt">
-        <Leaf size={18} />
-        <p>
-          <strong>Take what resonates. Leave the rest.</strong>
-          <br />
-          Trends are most useful when they help you see the pieces you love in a different way.
-        </p>
-        <Link to="/recommendations">
-          Find your combination <ArrowRight size={14} />
-        </Link>
-      </div>
     </div>
   )
 }

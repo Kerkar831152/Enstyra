@@ -2,10 +2,13 @@ import { ArrowDown, ArrowRight, ArrowUpRight, Check, Leaf, ScanLine, Shirt, Spar
 import { Link } from 'react-router-dom'
 import Brand from '../components/common/Brand.jsx'
 import { initialWardrobe } from '../data/demoData.js'
+import useAuth from '../hooks/useAuth.js'
 
 export default function Landing() {
+  const { user, loading, signOut } = useAuth()
+
   return <div className="landing">
-    <header className="landing-nav"><Brand /><nav><a href="#how">How it works</a><a href="#approach">Our approach</a></nav><div><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark small-button" to="/register">Get started <ArrowUpRight size={14} /></Link></div></header>
+    <header className="landing-nav"><Brand /><nav><a href="#how">How it works</a><a href="#approach">Our approach</a></nav><div>{!loading && (user ? <><Link className="login-link" to="/dashboard">Dashboard</Link><button className="button button-dark small-button" onClick={signOut}>Sign out</button></> : <><Link className="login-link" to="/login">Log in</Link><Link className="button button-dark small-button" to="/register">Get started <ArrowUpRight size={14} /></Link></>)}</div></header>
     <main>
       <section className="hero">
         <div className="hero-copy"><p className="eyebrow">A MORE CONSIDERED WAY TO GET DRESSED</p><h1>Style starts with <em>what you own.</em></h1><p className="hero-lead">Meet your personal fashion intelligence. Make the most of your wardrobe with thoughtful outfit ideas and a clearer view of what’s in style.</p><div className="hero-actions"><Link className="button button-dark" to="/register">Build your wardrobe <ArrowRight size={16} /></Link><a className="text-link" href="#how">Discover ENSTYRA <ArrowDown size={14} /></a></div><p className="hero-caption">More intention. Less unnecessary buying.</p></div>
@@ -17,6 +20,6 @@ export default function Landing() {
       <section className="wardrobe-showcase section-wrap"><div><p className="eyebrow">THE ENSTYRA POINT OF VIEW</p><h2>Inspiration that starts <em>in your closet.</em></h2><p>Great style doesn’t have to mean something new. We’re building a more intuitive way to connect your wardrobe with ideas shaping fashion now.</p><Link className="button button-outline" to="/register">Find your everyday edit <ArrowRight size={15} /></Link></div><div className="showcase-items">{initialWardrobe.slice(0, 3).map((item) => <article key={item.id}><img src={item.image} alt={item.name} /><span>{item.category}</span><strong>{item.name}</strong></article>)}</div></section>
       <section className="sustainability" id="approach"><span><Leaf size={22} /></span><p className="eyebrow">WEAR MORE. WANT LESS.</p><h2>Make room for <em>better choices.</em></h2><p>When you see what you own in a new light, you can make more intentional choices about what comes next.</p><Link className="text-link" to="/register">Get to know your wardrobe <ArrowRight size={15} /></Link></section>
     </main>
-    <footer className="landing-footer"><Brand /><p>Fashion intelligence for a more considered wardrobe.</p><nav><a href="#how">How it works</a><Link to="/login">Log in</Link><Link to="/register">Get started</Link></nav><small>© 2025 ENSTYRA · MADE FOR YOUR EVERYDAY</small></footer>
+    <footer className="landing-footer"><Brand /><p>Fashion intelligence for a more considered wardrobe.</p><nav><a href="#how">How it works</a>{!loading && (user ? <><Link to="/dashboard">Dashboard</Link><button className="button button-dark small-button" onClick={signOut}>Sign out</button></> : <><Link to="/login">Log in</Link><Link to="/register">Get started</Link></>)}</nav><small>© 2025 ENSTYRA · MADE FOR YOUR EVERYDAY</small></footer>
   </div>
 }

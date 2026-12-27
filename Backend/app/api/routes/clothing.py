@@ -183,11 +183,20 @@ def get_wardrobe_recommendations(
     skipped_items = len(wardrobe_items) - len(usable_items)
 
     if len(usable_items) < 2:
-        return {
-            "message": (
+        if skipped_items:
+            message = (
+                f"{skipped_items} wardrobe item(s) are missing uploaded "
+                "images. Add images to at least two clothing items to "
+                "receive recommendations."
+            )
+        else:
+            message = (
                 "Add at least two clothing items with images "
                 "to receive recommendations."
-            ),
+            )
+
+        return {
+            "message": message,
             "recommendations": [],
             "skipped_items": skipped_items
         }
@@ -214,10 +223,19 @@ def get_wardrobe_recommendations(
             detail="The recommendation model could not run."
         ) from exc
 
-    except (ValueError, URLError, TimeoutError) as exc:
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Unable to process wardrobe images for recommendations."
+            detail=str(exc)
+        ) from exc
+
+    except (URLError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                "Unable to retrieve wardrobe images from Cloudinary. "
+                "Check the uploaded images and try again."
+            )
         ) from exc
 
     except Exception as exc:
@@ -504,9 +522,7 @@ def associate_clothing_image(
         # 7. Run fine-tuned FashionCLIP + U2Net analysis.
         analysis = analyze_clothing(temp_path)
 
-        # 8. Update wardrobe item with ML results.
-        item.category = analysis["category"]["name"]
-
+        # 8. Update wardrobe item with analyzed image data.
         dominant_colors = analysis["dominant_colors"]
 
         item.color = (

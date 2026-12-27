@@ -10,7 +10,6 @@ import {
   Wardrobe,
   Upload,
   Recommendations,
-  Trends,
   Profile,
   Settings,
   NotFound,
@@ -41,7 +40,6 @@ function AppRoutes() {
         <Route path="/wardrobe" element={<Wardrobe />} />
         <Route path="/upload" element={<Upload />} />
         <Route path="/recommendations" element={<Recommendations />} />
-        <Route path="/trends" element={<Trends />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/settings" element={<Settings />} />
       </Route>

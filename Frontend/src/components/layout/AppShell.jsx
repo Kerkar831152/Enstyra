@@ -1,7 +1,6 @@
 
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
-  BarChart3,
   DoorOpen,
   LayoutDashboard,
   Plus,
@@ -16,7 +15,6 @@ const links = [
   { to: '/dashboard', label: 'Overview', Icon: LayoutDashboard },
   { to: '/wardrobe', label: 'My wardrobe', Icon: Shirt },
   { to: '/recommendations', label: 'AI Recommendations', Icon: Sparkles },
-  { to: '/trends', label: 'Trend edit', Icon: BarChart3 },
 ]
 
 export default function AppShell({ children }) {

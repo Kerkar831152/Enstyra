@@ -43,6 +43,8 @@ CATEGORY_MAP = {
     "skirts": "bottoms",
     "leggings": "bottoms",
     "briefs": "bottoms",
+    "bottom": "bottoms",
+    "bottoms": "bottoms",
 
     "jacket": "outerwear",
     "jackets": "outerwear",
@@ -57,6 +59,7 @@ CATEGORY_MAP = {
 
     "shoe": "shoes",
     "shoes": "shoes",
+    "footwear": "shoes",
     "sneakers": "shoes",
     "boots": "shoes",
     "sandals": "shoes",
@@ -280,6 +283,13 @@ def generate_combinations(items, max_candidates=200):
             for shoe in shoes:
                 candidates.append([top, bottom, jacket, shoe])
 
+    # Layering combinations can still be useful without a saved bottom.
+    for top, jacket in product(tops, outerwear):
+        candidates.append([top, jacket])
+
+        for shoe in shoes:
+            candidates.append([top, jacket, shoe])
+
     # One-piece outfits.
     for garment in all_body:
         candidates.append([garment])
@@ -308,6 +318,18 @@ def recommend_outfits(wardrobe_items, top_k=5):
             "recommendations": []
         }
 
+    candidates = generate_combinations(wardrobe_items)
+
+    if not candidates:
+        return {
+            "message": (
+                "No compatible outfits can be made from the saved categories. "
+                "Check or update item categories in your wardrobe; try a top "
+                "with a bottom or outerwear, or a dress with shoes or outerwear."
+            ),
+            "recommendations": []
+        }
+
     model, clip_model, tokenizer, device, config = (
         load_recommendation_models()
     )
@@ -327,8 +349,6 @@ def recommend_outfits(wardrobe_items, top_k=5):
             category_id,
             category
         )
-
-    candidates = generate_combinations(wardrobe_items)
 
     scored_outfits = []
 

@@ -2,6 +2,8 @@
 from io import BytesIO
 from pathlib import Path
 import tempfile
+from urllib.request import Request, urlopen
+from urllib.error import URLError
 
 import cloudinary.api
 
@@ -35,6 +37,7 @@ from app.schemas.clothing_item import (
 )
 
 from app.ml.outfit_analyzer import analyze_outfit
+from app.ml.clothing_analyzer import analyze_clothing
 
 
 router = APIRouter(
@@ -50,6 +53,13 @@ ALLOWED_IMAGE_EXTENSIONS = {
     ".jpeg",
     ".png",
     ".webp"
+}
+
+ALLOWED_IMAGE_FORMATS = {
+    "jpg",
+    "jpeg",
+    "png",
+    "webp"
 }
 
 
@@ -264,20 +274,19 @@ def analyze_uploaded_outfit(
             temp_file.write(image_data)
             temp_path = temp_file.name
 
-        # Run ML analysis
+        # Run full outfit analysis.
         analysis = analyze_outfit(temp_path)
 
-        # Preserve original filename
+        # Preserve original filename.
         analysis["image"] = filename
 
-        # Create database record
+        # Create database record.
         saved_analysis = OutfitAnalysis(
             user_id=current_user.id,
             original_filename=filename,
             analysis_data=analysis
         )
 
-        # Save in PostgreSQL
         db.add(saved_analysis)
         db.commit()
         db.refresh(saved_analysis)
@@ -302,6 +311,7 @@ def analyze_uploaded_outfit(
 
 # ==========================================
 # ASSOCIATE CLOUDINARY IMAGE WITH CLOTHING ITEM
+# AND RUN AUTOMATIC ML ANALYSIS
 # ==========================================
 
 @router.post(
@@ -314,6 +324,7 @@ def associate_clothing_image(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    # 1. Find the user's clothing item.
     item = db.scalar(
         select(ClothingItem).where(
             ClothingItem.id == item_id,
@@ -327,6 +338,7 @@ def associate_clothing_image(
             detail="Clothing item not found"
         )
 
+    # 2. Verify Cloudinary folder ownership.
     expected_folder = (
         f"enstyra/users/{current_user.id}/wardrobe/"
     )
@@ -339,6 +351,7 @@ def associate_clothing_image(
             detail="This image does not belong to your account"
         )
 
+    # 3. Verify the Cloudinary resource.
     try:
         resource = cloudinary.api.resource(
             public_id,
@@ -351,9 +364,9 @@ def associate_clothing_image(
             detail="Unable to verify the uploaded image"
         )
 
-    allowed_formats = {"jpg", "jpeg", "png", "webp"}
+    image_format = resource.get("format", "").lower()
 
-    if resource.get("format", "").lower() not in allowed_formats:
+    if image_format not in ALLOWED_IMAGE_FORMATS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unsupported image format"
@@ -365,13 +378,86 @@ def associate_clothing_image(
             detail="Image exceeds the 10 MB limit"
         )
 
-    item.image_url = resource["secure_url"]
-    item.cloudinary_public_id = resource["public_id"]
+    # 4. Download the verified Cloudinary image.
+    try:
+        request = Request(
+            resource["secure_url"],
+            headers={
+                "User-Agent": "ENSTYRA/1.0"
+            }
+        )
 
-    db.commit()
-    db.refresh(item)
+        with urlopen(request, timeout=30) as response:
+            image_bytes = response.read(MAX_IMAGE_SIZE + 1)
 
-    return item
+    except (URLError, TimeoutError, OSError):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to retrieve the uploaded image"
+        )
+
+    if len(image_bytes) > MAX_IMAGE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Downloaded image exceeds the 10 MB limit"
+        )
+
+    # 5. Validate the downloaded image.
+    try:
+        with Image.open(BytesIO(image_bytes)) as uploaded_image:
+            uploaded_image.verify()
+
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid image file"
+        )
+
+    # 6. Save image temporarily for ML inference.
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            suffix=f".{image_format}",
+            delete=False
+        ) as temp_file:
+            temp_file.write(image_bytes)
+            temp_path = temp_file.name
+
+        # 7. Run fine-tuned FashionCLIP + U2Net analysis.
+        analysis = analyze_clothing(temp_path)
+
+        # 8. Update wardrobe item with ML results.
+        item.category = analysis["category"]["name"]
+
+        dominant_colors = analysis["dominant_colors"]
+
+        item.color = (
+            dominant_colors[0]["name"]
+            if dominant_colors
+            else None
+        )
+
+        item.image_url = resource["secure_url"]
+        item.cloudinary_public_id = resource["public_id"]
+
+        # 9. Save changes in PostgreSQL.
+        db.commit()
+        db.refresh(item)
+
+        return item
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Clothing analysis failed. Please try again."
+        )
+
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
 
 
 # ==========================================

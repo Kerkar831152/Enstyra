@@ -1,33 +1,174 @@
+
 import { useMemo, useRef, useState } from 'react'
-import { ArrowRight, BarChart3, Check, ChevronRight, CircleHelp, CloudUpload, Heart, Leaf, Plus, Search, Shirt, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react'
+import {
+  ArrowRight,
+  BarChart3,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  CloudUpload,
+  Heart,
+  Leaf,
+  Plus,
+  Search,
+  Shirt,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import useAuth from '../hooks/useAuth.js'
 import useWardrobe from '../hooks/useWardrobe.js'
+import api from '../services/api.js'
 import { categories, outfitIdeas, trendColours } from '../data/demoData.js'
 
 function PageIntro({ label, title, description, action }) {
-  return <header className="page-intro"><div><p className="eyebrow">{label}</p><h1>{title}</h1><p>{description}</p></div>{action}</header>
+  return (
+    <header className="page-intro">
+      <div>
+        <p className="eyebrow">{label}</p>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {action}
+    </header>
+  )
 }
 
 function ClothingCard({ item, onEdit }) {
-  return <article className="clothing-card"><button className="clothing-photo" onClick={() => onEdit(item)} aria-label={`Edit ${item.name}`}><img src={item.image} alt={item.name} loading="lazy" /><span><SlidersHorizontal size={15} /></span></button><div className="clothing-caption"><div><strong>{item.name}</strong><small>{item.category} · {item.colour}</small></div><small>{item.wears || 0} wears</small></div></article>
+  return (
+    <article className="clothing-card">
+      <button
+        className="clothing-photo"
+        onClick={() => onEdit(item)}
+        aria-label={`Edit ${item.name}`}
+      >
+        <img src={item.image} alt={item.name} loading="lazy" />
+        <span><SlidersHorizontal size={15} /></span>
+      </button>
+      <div className="clothing-caption">
+        <div>
+          <strong>{item.name}</strong>
+          <small>{item.category} · {item.colour}</small>
+        </div>
+        <small>{item.wears || 0} wears</small>
+      </div>
+    </article>
+  )
 }
 
 function OutfitCard({ outfit, saved, onSave }) {
-  return <article className="outfit-card"><div className="outfit-photo"><img src={outfit.image} alt={`${outfit.name} inspiration`} loading="lazy" /><span className="outfit-type">{outfit.type}</span><button aria-label={saved ? 'Unsave outfit' : 'Save outfit'} onClick={() => onSave(outfit.id)} className={saved ? 'save-outfit saved' : 'save-outfit'}><Heart size={17} fill={saved ? 'currentColor' : 'none'} /></button></div><div className="outfit-info"><h3>{outfit.name}</h3><p>{outfit.note}</p><div>{outfit.pieces.map((piece) => <span key={piece}>{piece}</span>)}</div></div></article>
+  return (
+    <article className="outfit-card">
+      <div className="outfit-photo">
+        <img src={outfit.image} alt={`${outfit.name} inspiration`} loading="lazy" />
+        <span className="outfit-type">{outfit.type}</span>
+        <button
+          aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
+          onClick={() => onSave(outfit.id)}
+          className={saved ? 'save-outfit saved' : 'save-outfit'}
+        >
+          <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+      <div className="outfit-info">
+        <h3>{outfit.name}</h3>
+        <p>{outfit.note}</p>
+        <div>
+          {outfit.pieces.map((piece) => <span key={piece}>{piece}</span>)}
+        </div>
+      </div>
+    </article>
+  )
 }
 
 function ItemDialog({ item, onClose, onSave, onDelete }) {
   const [name, setName] = useState(item?.name || '')
   const [category, setCategory] = useState(item?.category || 'Tops')
   const [colour, setColour] = useState(item?.colour || '')
+
   function submit(event) {
     event.preventDefault()
     if (!name.trim()) return
-    onSave({ ...item, id: item?.id || Date.now(), name: name.trim(), category, colour: colour.trim() || 'Unspecified', image: item?.image || 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=700&q=85', wears: item?.wears || 0 })
+
+    onSave({
+      ...item,
+      id: item?.id || Date.now(),
+      name: name.trim(),
+      category,
+      colour: colour.trim() || 'Unspecified',
+      image: item?.image || 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=700&q=85',
+      wears: item?.wears || 0,
+    })
   }
-  return <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><section className="item-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><header><div><p className="eyebrow">YOUR DIGITAL CLOSET</p><h2 id="dialog-title">{item ? 'Edit this piece' : 'Add a piece'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></header><form onSubmit={submit}><label className="form-field"><span>Piece name</span><input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Linen button-up" required /></label><div className="form-row"><label className="form-field"><span>Category</span><select value={category} onChange={(e) => setCategory(e.target.value)}>{categories.slice(1).map((value) => <option key={value}>{value}</option>)}</select></label><label className="form-field"><span>Colour</span><input value={colour} onChange={(e) => setColour(e.target.value)} placeholder="e.g. Warm ivory" /></label></div><footer>{item && <button className="button button-danger" type="button" onClick={() => onDelete(item.id)}><Trash2 size={15} /> Delete piece</button>}<button className="button button-dark" type="submit">{item ? 'Save changes' : 'Add to wardrobe'} <ArrowRight size={15} /></button></footer></form></section></div>
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <section className="item-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <header>
+          <div>
+            <p className="eyebrow">YOUR DIGITAL CLOSET</p>
+            <h2 id="dialog-title">{item ? 'Edit this piece' : 'Add a piece'}</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close dialog">
+            <X size={18} />
+          </button>
+        </header>
+
+        <form onSubmit={submit}>
+          <label className="form-field">
+            <span>Piece name</span>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Linen button-up"
+              required
+            />
+          </label>
+
+          <div className="form-row">
+            <label className="form-field">
+              <span>Category</span>
+              <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                {categories.slice(1).map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </label>
+
+            <label className="form-field">
+              <span>Colour</span>
+              <input
+                value={colour}
+                onChange={(e) => setColour(e.target.value)}
+                placeholder="e.g. Warm ivory"
+              />
+            </label>
+          </div>
+
+          <footer>
+            {item && (
+              <button
+                className="button button-danger"
+                type="button"
+                onClick={() => onDelete(item.id)}
+              >
+                <Trash2 size={15} /> Delete piece
+              </button>
+            )}
+            <button className="button button-dark" type="submit">
+              {item ? 'Save changes' : 'Add to wardrobe'}
+              <ArrowRight size={15} />
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  )
 }
 
 export function Dashboard() {
@@ -35,17 +176,94 @@ export function Dashboard() {
   const [items] = useWardrobe()
   const [saved, setSaved] = useState([])
   const firstName = user?.name?.split(' ')[0] || 'Alex'
+
   function save(id) {
-    setSaved((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])
+    setSaved((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id]
+    )
     toast.success(saved.includes(id) ? 'Removed from saved outfits' : 'Outfit saved for later')
   }
-  return <div className="page-stack">
-    <section className="welcome-panel"><div><p className="eyebrow">YOUR PERSONAL STYLE SPACE</p><h1>Good morning, {firstName}.</h1><p>A fresh day, a familiar wardrobe, and new ways to bring them together.</p><div className="welcome-actions"><Link className="button button-dark" to="/recommendations">Explore today’s outfits <ArrowRight size={15} /></Link><Link className="text-link" to="/wardrobe">Visit your wardrobe</Link></div></div><img src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=850&q=85" alt="Everyday outfit inspiration" /></section>
-    <section className="stats-grid"><article><Shirt /><small>Pieces in your wardrobe</small><strong>{items.length}</strong><span>Growing at your pace</span></article><article><Sparkles /><small>Outfit ideas</small><strong>12</strong><span>Inspired by your closet</span></article><article><Heart /><small>Most-worn category</small><strong>Tops</strong><span>8 pieces in rotation</span></article><article><Leaf /><small>Your style direction</small><strong>Soft classic</strong><span>Based on your preferences</span></article></section>
-    <section className="page-section"><div className="section-title"><h2>Recently in your wardrobe</h2><Link to="/wardrobe">See all pieces <ArrowRight size={14} /></Link></div><div className="mini-wardrobe">{items.slice(0, 4).map((item) => <Link key={item.id} to="/wardrobe"><img src={item.image} alt={item.name} /><strong>{item.name}</strong><small>{item.colour} · Recently added</small></Link>)}</div></section>
-    <section className="page-section"><div className="section-title"><h2>A few ways to wear it</h2><Link to="/recommendations">See outfit ideas <ArrowRight size={14} /></Link></div><div className="outfit-grid dashboard-outfits">{outfitIdeas.slice(0, 2).map((outfit) => <OutfitCard key={outfit.id} outfit={outfit} saved={saved.includes(outfit.id)} onSave={save} />)}</div></section>
-    <section className="dashboard-trend"><div><p className="eyebrow"><Sparkles size={13} /> THE TREND EDIT · SAMPLE INSIGHTS</p><h2>Soft neutrals, worn your way.</h2><p>A little inspiration from this season’s quieter palette. Pair it with the pieces that already feel like you.</p><Link to="/trends" className="text-link">Explore the trend edit <ArrowRight size={14} /></Link></div><div className="swatch-row">{trendColours.map((trend) => <div key={trend.name}><span style={{ backgroundColor: trend.colour }} /><small>{trend.name}</small></div>)}</div></section>
-  </div>
+
+  return (
+    <div className="page-stack">
+      <section className="welcome-panel">
+        <div>
+          <p className="eyebrow">YOUR PERSONAL STYLE SPACE</p>
+          <h1>Good morning, {firstName}.</h1>
+          <p>A fresh day, a familiar wardrobe, and new ways to bring them together.</p>
+          <div className="welcome-actions">
+            <Link className="button button-dark" to="/recommendations">
+              Explore today’s outfits <ArrowRight size={15} />
+            </Link>
+            <Link className="text-link" to="/wardrobe">Visit your wardrobe</Link>
+          </div>
+        </div>
+        <img
+          src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=850&q=85"
+          alt="Everyday outfit inspiration"
+        />
+      </section>
+
+      <section className="stats-grid">
+        <article><Shirt /><small>Pieces in your wardrobe</small><strong>{items.length}</strong><span>Growing at your pace</span></article>
+        <article><Sparkles /><small>Outfit ideas</small><strong>12</strong><span>Inspired by your closet</span></article>
+        <article><Heart /><small>Most-worn category</small><strong>Tops</strong><span>8 pieces in rotation</span></article>
+        <article><Leaf /><small>Your style direction</small><strong>Soft classic</strong><span>Based on your preferences</span></article>
+      </section>
+
+      <section className="page-section">
+        <div className="section-title">
+          <h2>Recently in your wardrobe</h2>
+          <Link to="/wardrobe">See all pieces <ArrowRight size={14} /></Link>
+        </div>
+        <div className="mini-wardrobe">
+          {items.slice(0, 4).map((item) => (
+            <Link key={item.id} to="/wardrobe">
+              <img src={item.image} alt={item.name} />
+              <strong>{item.name}</strong>
+              <small>{item.colour} · Recently added</small>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="page-section">
+        <div className="section-title">
+          <h2>A few ways to wear it</h2>
+          <Link to="/recommendations">See outfit ideas <ArrowRight size={14} /></Link>
+        </div>
+        <div className="outfit-grid dashboard-outfits">
+          {outfitIdeas.slice(0, 2).map((outfit) => (
+            <OutfitCard
+              key={outfit.id}
+              outfit={outfit}
+              saved={saved.includes(outfit.id)}
+              onSave={save}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="dashboard-trend">
+        <div>
+          <p className="eyebrow"><Sparkles size={13} /> THE TREND EDIT · SAMPLE INSIGHTS</p>
+          <h2>Soft neutrals, worn your way.</h2>
+          <p>A little inspiration from this season’s quieter palette. Pair it with the pieces that already feel like you.</p>
+          <Link to="/trends" className="text-link">Explore the trend edit <ArrowRight size={14} /></Link>
+        </div>
+        <div className="swatch-row">
+          {trendColours.map((trend) => (
+            <div key={trend.name}>
+              <span style={{ backgroundColor: trend.colour }} />
+              <small>{trend.name}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
 }
 
 export function Wardrobe() {
@@ -54,126 +272,828 @@ export function Wardrobe() {
   const [category, setCategory] = useState('All items')
   const [colour, setColour] = useState('All colours')
   const [dialog, setDialog] = useState(null)
+
   const colours = ['All colours', ...new Set(items.map((item) => item.colour))]
-  const filtered = useMemo(() => items.filter((item) => (category === 'All items' || item.category === category) && (colour === 'All colours' || item.colour === colour) && `${item.name} ${item.category} ${item.colour}`.toLowerCase().includes(search.toLowerCase())), [items, search, category, colour])
+
+  const filtered = useMemo(
+    () => items.filter(
+      (item) =>
+        (category === 'All items' || item.category === category) &&
+        (colour === 'All colours' || item.colour === colour) &&
+        `${item.name} ${item.category} ${item.colour}`.toLowerCase().includes(search.toLowerCase())
+    ),
+    [items, search, category, colour]
+  )
+
   function saveItem(item) {
-    setItems((current) => current.some((existing) => existing.id === item.id) ? current.map((existing) => existing.id === item.id ? item : existing) : [item, ...current])
+    setItems((current) =>
+      current.some((existing) => existing.id === item.id)
+        ? current.map((existing) => existing.id === item.id ? item : existing)
+        : [item, ...current]
+    )
     setDialog(null)
     toast.success('Wardrobe updated')
   }
+
   function deleteItem(id) {
     setItems((current) => current.filter((item) => item.id !== id))
     setDialog(null)
     toast.success('Piece removed from your wardrobe')
   }
-  return <div className="page-stack"><PageIntro label="YOUR DIGITAL CLOSET" title="Your wardrobe." description={`${items.length} pieces, and plenty of ways to make them feel new.`} action={<button className="button button-dark" onClick={() => setDialog({})}><Plus size={16} /> Add a piece</button>} />
-    <div className="wardrobe-controls"><label className="search-control"><Search size={16} /><input placeholder="Search your wardrobe" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label>Category <select value={category} onChange={(e) => setCategory(e.target.value)}>{categories.map((value) => <option key={value}>{value}</option>)}</select></label><label>Colour <select value={colour} onChange={(e) => setColour(e.target.value)}>{colours.map((value) => <option key={value}>{value}</option>)}</select></label></div>
-    <p className="results-count">{filtered.length} pieces <span>·</span> {category === 'All items' ? 'Showing everything' : `Showing ${category.toLowerCase()}`}</p>
-    {filtered.length ? <div className="wardrobe-grid">{filtered.map((item) => <ClothingCard key={item.id} item={item} onEdit={setDialog} />)}</div> : <div className="empty-state"><Search size={22} /><h2>No pieces found</h2><p>Try a different search or filter, or add a new piece.</p><button className="button button-outline" onClick={() => { setSearch(''); setCategory('All items'); setColour('All colours') }}>Clear filters</button></div>}
-    {dialog !== null && <ItemDialog item={dialog.id ? dialog : null} onClose={() => setDialog(null)} onSave={saveItem} onDelete={deleteItem} />}
-  </div>
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="YOUR DIGITAL CLOSET"
+        title="Your wardrobe."
+        description={`${items.length} pieces, and plenty of ways to make them feel new.`}
+        action={
+          <button className="button button-dark" onClick={() => setDialog({})}>
+            <Plus size={16} /> Add a piece
+          </button>
+        }
+      />
+
+      <div className="wardrobe-controls">
+        <label className="search-control">
+          <Search size={16} />
+          <input
+            placeholder="Search your wardrobe"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+
+        <label>
+          Category
+          <select value={category} onChange={(e) => setCategory(e.target.value)}>
+            {categories.map((value) => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+
+        <label>
+          Colour
+          <select value={colour} onChange={(e) => setColour(e.target.value)}>
+            {colours.map((value) => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <p className="results-count">
+        {filtered.length} pieces <span>·</span>
+        {' '}{category === 'All items' ? 'Showing everything' : `Showing ${category.toLowerCase()}`}
+      </p>
+
+      {filtered.length ? (
+        <div className="wardrobe-grid">
+          {filtered.map((item) => (
+            <ClothingCard key={item.id} item={item} onEdit={setDialog} />
+          ))}
+        </div>
+      ) : (
+        <div className="empty-state">
+          <Search size={22} />
+          <h2>No pieces found</h2>
+          <p>Try a different search or filter, or add a new piece.</p>
+          <button
+            className="button button-outline"
+            onClick={() => {
+              setSearch('')
+              setCategory('All items')
+              setColour('All colours')
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+
+      {dialog !== null && (
+        <ItemDialog
+          item={dialog.id ? dialog : null}
+          onClose={() => setDialog(null)}
+          onSave={saveItem}
+          onDelete={deleteItem}
+        />
+      )}
+    </div>
+  )
 }
 
 export function Upload() {
   const inputRef = useRef(null)
-  const [items, setItems] = useWardrobe()
+  const [, , refresh] = useWardrobe()
+  const navigate = useNavigate()
+
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [name, setName] = useState('')
   const [category, setCategory] = useState('Tops')
   const [colour, setColour] = useState('')
+  const [uploading, setUploading] = useState(false)
+
   function selectFile(selected) {
     setError('')
     if (!selected) return
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(selected.type)) return setError('Choose a JPG, PNG or WebP image.')
-    if (selected.size > 1024 * 1024) return setError('Choose an image smaller than 1 MB for this demo.')
-    setFile({ raw: selected, url: URL.createObjectURL(selected) })
-    if (!name) setName(selected.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' '))
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const allowedExtensions = /\.(jpe?g|png|webp)$/i
+
+    if (
+      !allowedTypes.includes(selected.type) &&
+      !allowedExtensions.test(selected.name)
+    ) {
+      setError('Choose a JPG, PNG or WebP image.')
+      return
+    }
+
+    if (selected.size > 10 * 1024 * 1024) {
+      setError('Choose an image smaller than 10 MB.')
+      return
+    }
+
+    if (file?.url) URL.revokeObjectURL(file.url)
+
+    setFile({
+      raw: selected,
+      url: URL.createObjectURL(selected),
+    })
+
+    if (!name) {
+      setName(selected.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' '))
+    }
   }
-  function saveUpload(event) {
+
+  function removeFile() {
+    if (file?.url) URL.revokeObjectURL(file.url)
+
+    setFile(null)
+
+    if (inputRef.current) {
+      inputRef.current.value = ''
+    }
+  }
+
+  async function saveUpload(event) {
     event.preventDefault()
-    if (!file || !name.trim()) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      const newItem = { id: Date.now(), name: name.trim(), category, colour: colour.trim() || 'Unspecified', image: reader.result, wears: 0 }
-      setItems([newItem, ...items])
-      toast.success('Added to your demo wardrobe')
+
+    if (!file || !name.trim() || uploading) return
+
+    setUploading(true)
+    setError('')
+
+    let createdItem = null
+
+    try {
+      // Step 1: Create the clothing record in PostgreSQL.
+      const itemResponse = await api.post('/clothing', {
+        name: name.trim(),
+        category,
+        color: colour.trim() || null,
+        pattern: null,
+        season: null,
+      })
+
+      createdItem = itemResponse.data
+
+      // Step 2: Request a secure Cloudinary upload signature.
+      const signatureResponse = await api.post('/clothing/upload-signature')
+      const signature = signatureResponse.data
+
+      // Step 3: Upload the image directly to Cloudinary.
+      const formData = new FormData()
+      formData.append('file', file.raw)
+      formData.append('api_key', signature.api_key)
+      formData.append('timestamp', String(signature.timestamp))
+      formData.append('signature', signature.signature)
+      formData.append('folder', signature.folder)
+
+      const cloudinaryResponse = await fetch(signature.upload_url, {
+        method: 'POST',
+        body: formData,
+      })
+
+      const cloudinaryData = await cloudinaryResponse.json()
+
+      if (!cloudinaryResponse.ok) {
+        throw new Error(
+          cloudinaryData.error?.message || 'Cloudinary image upload failed.'
+        )
+      }
+
+      if (!cloudinaryData.public_id) {
+        throw new Error('Cloudinary did not return an image ID.')
+      }
+
+      // Step 4: Send the Cloudinary ID to FastAPI for AI analysis.
+      await api.post(
+        `/clothing/${createdItem.id}/image`,
+        {
+          public_id: cloudinaryData.public_id,
+        },
+        {
+          timeout: 120000,
+        }
+      )
+
+      // Step 5: Refresh the wardrobe using the database response.
+      await refresh()
+
+      toast.success('Image analysed and added to your wardrobe.')
+
+      if (file?.url) URL.revokeObjectURL(file.url)
+
       setFile(null)
       setName('')
       setColour('')
+
+      if (inputRef.current) {
+        inputRef.current.value = ''
+      }
+
       navigate('/wardrobe')
+    } catch (err) {
+      const detail = err.response?.data?.detail
+
+      const message =
+        typeof detail === 'string'
+          ? detail
+          : err.message || 'Upload failed. Please try again.'
+
+      if (createdItem) {
+        setError(
+          `Your clothing record was created, but image processing failed: ${message} You can retry the upload or remove the incomplete item later.`
+        )
+      } else {
+        setError(message)
+      }
+    } finally {
+      setUploading(false)
     }
-    reader.onerror = () => setError('We couldn’t read that image. Please try another file.')
-    reader.readAsDataURL(file.raw)
   }
-  const navigate = useNavigate()
-  function removeFile() {
-    URL.revokeObjectURL(file.url)
-    setFile(null)
-    if (inputRef.current) inputRef.current.value = ''
-  }
-  return <div className="page-stack"><PageIntro label="MAKE IT YOURS" title="Add a piece." description="Bring a favourite into your digital wardrobe. A clear photo is all you need to get started." />
-    <div className="upload-layout"><section className="upload-panel"><div className="section-title"><h2>Choose a photo</h2><span className="step-number">01</span></div><p className="helper-text">Photograph one item at a time for the clearest view.</p>
-      {file ? <div className="upload-preview"><img src={file.url} alt="Selected clothing item preview" /><button className="remove-image" onClick={removeFile} aria-label="Remove uploaded image"><X size={18} /></button></div> : <button className={`drop-zone${dragging ? ' dragging' : ''}`} onClick={() => inputRef.current?.click()} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); selectFile(e.dataTransfer.files[0]) }}><CloudUpload size={27} /><strong>Drop an image here, or <u>browse</u></strong><small>JPG, PNG or WebP · 1 MB max</small></button>}
-      <input ref={inputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => selectFile(e.target.files[0])} />
-      {error && <p role="alert" className="form-error">{error}</p>}
-      {file && <form className="upload-details" onSubmit={saveUpload}><label className="form-field"><span>Piece name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Linen shirt" /></label><div className="form-row"><label className="form-field"><span>Category</span><select value={category} onChange={(e) => setCategory(e.target.value)}>{categories.slice(1).map((value) => <option key={value}>{value}</option>)}</select></label><label className="form-field"><span>Colour</span><input value={colour} onChange={(e) => setColour(e.target.value)} placeholder="e.g. Ivory" /></label></div><button className="button button-dark full-button">Add to wardrobe <ArrowRight size={15} /></button></form>}
-      <p className="upload-hint"><CircleHelp size={15} /> Demo only — image analysis is not connected. Your photo is stored locally in this browser.</p>
-    </section><aside className="upload-aside"><p className="eyebrow">WHAT HAPPENS NEXT?</p><ol><li><b>01</b><div><strong>Choose your photo</strong><p>Start with a clear image of a single piece.</p></div></li><li><b>02</b><div><strong>Add a few details</strong><p>Name, category and colour keep things organised.</p></div></li><li><b>03</b><div><strong>Find new combinations</strong><p>Explore outfit ideas using pieces in your wardrobe.</p></div></li></ol><div className="demo-note"><Sparkles size={16} /><p><strong>Ready for what’s next</strong><br />Computer-vision analysis will be added when the backend is available.</p></div></aside></div>
-  </div>
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="MAKE IT YOURS"
+        title="Add a piece."
+        description="Bring a favourite into your digital wardrobe. A clear photo is all you need to get started."
+      />
+
+      <div className="upload-layout">
+        <section className="upload-panel">
+          <div className="section-title">
+            <h2>Choose a photo</h2>
+            <span className="step-number">01</span>
+          </div>
+
+          <p className="helper-text">
+            Photograph one item at a time for the clearest view.
+          </p>
+
+          {file ? (
+            <div className="upload-preview">
+              <img src={file.url} alt="Selected clothing item preview" />
+              <button
+                className="remove-image"
+                onClick={removeFile}
+                aria-label="Remove uploaded image"
+                disabled={uploading}
+              >
+                <X size={18} />
+              </button>
+            </div>
+          ) : (
+            <button
+              className={`drop-zone${dragging ? ' dragging' : ''}`}
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragging(true)
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDragging(false)
+                selectFile(e.dataTransfer.files[0])
+              }}
+              disabled={uploading}
+            >
+              <CloudUpload size={27} />
+              <strong>Drop an image here, or <u>browse</u></strong>
+              <small>JPG, PNG or WebP · 10 MB max</small>
+            </button>
+          )}
+
+          <input
+            ref={inputRef}
+            className="visually-hidden"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => selectFile(e.target.files[0])}
+            disabled={uploading}
+          />
+
+          {error && <p role="alert" className="form-error">{error}</p>}
+
+          {file && (
+            <form className="upload-details" onSubmit={saveUpload}>
+              <label className="form-field">
+                <span>Piece name</span>
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Linen shirt"
+                  disabled={uploading}
+                />
+              </label>
+
+              <div className="form-row">
+                <label className="form-field">
+                  <span>Category</span>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    disabled={uploading}
+                  >
+                    {categories.slice(1).map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="form-field">
+                  <span>Colour</span>
+                  <input
+                    value={colour}
+                    onChange={(e) => setColour(e.target.value)}
+                    placeholder="e.g. Ivory"
+                    disabled={uploading}
+                  />
+                </label>
+              </div>
+
+              <button
+                className="button button-dark full-button"
+                type="submit"
+                disabled={uploading}
+              >
+                {uploading ? 'Uploading and analysing...' : 'Add to wardrobe'}
+                {!uploading && <ArrowRight size={15} />}
+              </button>
+            </form>
+          )}
+
+          <p className="upload-hint">
+            <CircleHelp size={15} />
+            Your image is securely uploaded to Cloudinary and analysed by ENSTYRA's clothing AI.
+          </p>
+        </section>
+
+        <aside className="upload-aside">
+          <p className="eyebrow">WHAT HAPPENS NEXT?</p>
+
+          <ol>
+            <li>
+              <b>01</b>
+              <div>
+                <strong>Choose your photo</strong>
+                <p>Start with a clear image of a single piece.</p>
+              </div>
+            </li>
+            <li>
+              <b>02</b>
+              <div>
+                <strong>AI analyses your clothing</strong>
+                <p>FashionCLIP identifies the garment category and colour information.</p>
+              </div>
+            </li>
+            <li>
+              <b>03</b>
+              <div>
+                <strong>Build your digital wardrobe</strong>
+                <p>Your analysed clothing item is saved to your personal wardrobe.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div className="demo-note">
+            <Sparkles size={16} />
+            <p>
+              <strong>Powered by ENSTYRA AI</strong>
+              <br />
+              Your clothing image is processed by the backend's computer-vision pipeline.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
 }
 
 export function Recommendations() {
   const [filter, setFilter] = useState('All looks')
   const [saved, setSaved] = useState([])
   const filters = ['All looks', 'Everyday', 'Workwear', 'Weekend']
-  const visible = outfitIdeas.filter((outfit) => filter === 'All looks' || outfit.type === filter)
+
+  const visible = outfitIdeas.filter(
+    (outfit) => filter === 'All looks' || outfit.type === filter
+  )
+
   function save(id) {
     const wasSaved = saved.includes(id)
-    setSaved((current) => wasSaved ? current.filter((value) => value !== id) : [...current, id])
+
+    setSaved((current) =>
+      wasSaved
+        ? current.filter((value) => value !== id)
+        : [...current, id]
+    )
+
     toast.success(wasSaved ? 'Removed from saved outfits' : 'Outfit saved for later')
   }
-  return <div className="page-stack"><PageIntro label="STYLING STARTS HERE" title="Outfits for you." description="Fresh combinations built from pieces you already have in your wardrobe." action={<span className="demo-badge"><Sparkles size={14} /> DEMO SUGGESTIONS</span>} /><div className="demo-banner"><Sparkles size={17} /><p><strong>Your wardrobe, in a new light.</strong><br />These are sample outfit ideas based on demo wardrobe data — not generated by an AI stylist.</p><Link to="/wardrobe">See my pieces <ArrowRight size={14} /></Link></div><div className="filter-tabs">{filters.map((item) => <button key={item} onClick={() => setFilter(item)} className={filter === item ? 'selected' : ''}>{item}</button>)}</div><div className="outfit-grid">{visible.map((outfit) => <OutfitCard key={outfit.id} outfit={outfit} saved={saved.includes(outfit.id)} onSave={save} />)}</div>{saved.length > 0 && <p className="saved-note"><Heart size={14} fill="currentColor" /> {saved.length} saved in this session</p>}</div>
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="STYLING STARTS HERE"
+        title="Outfits for you."
+        description="Fresh combinations built from pieces you already have in your wardrobe."
+        action={<span className="demo-badge"><Sparkles size={14} /> DEMO SUGGESTIONS</span>}
+      />
+
+      <div className="demo-banner">
+        <Sparkles size={17} />
+        <p>
+          <strong>Your wardrobe, in a new light.</strong>
+          <br />
+          These are sample outfit ideas based on demo wardrobe data — not generated by an AI stylist.
+        </p>
+        <Link to="/wardrobe">See my pieces <ArrowRight size={14} /></Link>
+      </div>
+
+      <div className="filter-tabs">
+        {filters.map((item) => (
+          <button
+            key={item}
+            onClick={() => setFilter(item)}
+            className={filter === item ? 'selected' : ''}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+
+      <div className="outfit-grid">
+        {visible.map((outfit) => (
+          <OutfitCard
+            key={outfit.id}
+            outfit={outfit}
+            saved={saved.includes(outfit.id)}
+            onSave={save}
+          />
+        ))}
+      </div>
+
+      {saved.length > 0 && (
+        <p className="saved-note">
+          <Heart size={14} fill="currentColor" /> {saved.length} saved in this session
+        </p>
+      )}
+    </div>
+  )
 }
 
 export function Trends() {
-  const styles = [{ name: 'Relaxed tailoring', note: 'Easy shapes, considered proportions', image: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=700&q=85' }, { name: 'Everyday layers', note: 'Light layers with room to move', image: 'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=700&q=85' }, { name: 'Thoughtful classics', note: 'Familiar pieces, worn differently', image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=700&q=85' }]
-  return <div className="page-stack"><PageIntro label="A LITTLE INSPIRATION" title="The trend edit." description="A softer look at what’s showing up in fashion — and how it might work with your wardrobe." action={<span className="sample-badge">● SAMPLE INSIGHTS</span>} /><div className="demo-banner"><BarChart3 size={17} /><p><strong>Fashion signals, thoughtfully considered.</strong><br />This page contains illustrative sample content — not live trend data or personalised analysis.</p></div><section className="page-section"><div className="section-title"><div><p className="eyebrow">COLOUR NOTES</p><h2>Colours to keep close.</h2></div><small>A palette to inspire, not prescribe</small></div><div className="trend-colours">{trendColours.map((trend, i) => <article key={trend.name}><span className="colour-swatch" style={{ background: trend.colour }}><small>0{i + 1}</small></span><div><h3>{trend.name}</h3><p>{trend.detail}</p><small>{trend.signal}</small></div></article>)}</div></section><section className="page-section"><div className="section-title"><div><p className="eyebrow">STYLE DIRECTIONS</p><h2>Ideas in the air.</h2></div></div><div className="trend-styles">{styles.map((style) => <article key={style.name}><img src={style.image} alt={`${style.name} fashion inspiration`} loading="lazy" /><h3>{style.name}</h3><p>{style.note}</p></article>)}</div></section><div className="closet-prompt"><Leaf size={18} /><p><strong>Take what resonates. Leave the rest.</strong><br />Trends are most useful when they help you see the pieces you love in a different way.</p><Link to="/recommendations">Find your combination <ArrowRight size={14} /></Link></div></div>
+  const styles = [
+    {
+      name: 'Relaxed tailoring',
+      note: 'Easy shapes, considered proportions',
+      image: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=700&q=85',
+    },
+    {
+      name: 'Everyday layers',
+      note: 'Light layers with room to move',
+      image: 'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=700&q=85',
+    },
+    {
+      name: 'Thoughtful classics',
+      note: 'Familiar pieces, worn differently',
+      image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=700&q=85',
+    },
+  ]
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="A LITTLE INSPIRATION"
+        title="The trend edit."
+        description="A softer look at what’s showing up in fashion — and how it might work with your wardrobe."
+        action={<span className="sample-badge">● SAMPLE INSIGHTS</span>}
+      />
+
+      <div className="demo-banner">
+        <BarChart3 size={17} />
+        <p>
+          <strong>Fashion signals, thoughtfully considered.</strong>
+          <br />
+          This page contains illustrative sample content — not live trend data or personalised analysis.
+        </p>
+      </div>
+
+      <section className="page-section">
+        <div className="section-title">
+          <div>
+            <p className="eyebrow">COLOUR NOTES</p>
+            <h2>Colours to keep close.</h2>
+          </div>
+          <small>A palette to inspire, not prescribe</small>
+        </div>
+
+        <div className="trend-colours">
+          {trendColours.map((trend, i) => (
+            <article key={trend.name}>
+              <span className="colour-swatch" style={{ background: trend.colour }}>
+                <small>0{i + 1}</small>
+              </span>
+              <div>
+                <h3>{trend.name}</h3>
+                <p>{trend.detail}</p>
+                <small>{trend.signal}</small>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="page-section">
+        <div className="section-title">
+          <div>
+            <p className="eyebrow">STYLE DIRECTIONS</p>
+            <h2>Ideas in the air.</h2>
+          </div>
+        </div>
+
+        <div className="trend-styles">
+          {styles.map((style) => (
+            <article key={style.name}>
+              <img src={style.image} alt={`${style.name} fashion inspiration`} loading="lazy" />
+              <h3>{style.name}</h3>
+              <p>{style.note}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <div className="closet-prompt">
+        <Leaf size={18} />
+        <p>
+          <strong>Take what resonates. Leave the rest.</strong>
+          <br />
+          Trends are most useful when they help you see the pieces you love in a different way.
+        </p>
+        <Link to="/recommendations">Find your combination <ArrowRight size={14} /></Link>
+      </div>
+    </div>
+  )
 }
 
-const styleChoices = ['Relaxed classic', 'Minimal', 'Creative', 'Romantic', 'Sporty', 'Eclectic']
-const paletteChoices = ['Neutrals', 'Earth tones', 'Cool colours', 'Warm colours', 'A little of everything']
+const styleChoices = [
+  'Relaxed classic',
+  'Minimal',
+  'Creative',
+  'Romantic',
+  'Sporty',
+  'Eclectic',
+]
+
+const paletteChoices = [
+  'Neutrals',
+  'Earth tones',
+  'Cool colours',
+  'Warm colours',
+  'A little of everything',
+]
+
 function readPreferences() {
-  try { return JSON.parse(localStorage.getItem('enstyra-demo-preferences') || 'null') || { styles: ['Relaxed classic', 'Minimal'], colours: ['Neutrals', 'Earth tones'], occasion: 'A little bit of everything' } } catch { return { styles: [], colours: [], occasion: 'A little bit of everything' } }
+  try {
+    return JSON.parse(localStorage.getItem('enstyra-demo-preferences') || 'null') || {
+      styles: ['Relaxed classic', 'Minimal'],
+      colours: ['Neutrals', 'Earth tones'],
+      occasion: 'A little bit of everything',
+    }
+  } catch {
+    return {
+      styles: [],
+      colours: [],
+      occasion: 'A little bit of everything',
+    }
+  }
 }
 
 export function Profile() {
   const { user, updateName } = useAuth()
   const [preferences, setPreferences] = useState(readPreferences)
   const [name, setName] = useState(user?.name || '')
+
   function toggle(key, value) {
-    const next = { ...preferences, [key]: preferences[key].includes(value) ? preferences[key].filter((choice) => choice !== value) : [...preferences[key], value] }
+    const next = {
+      ...preferences,
+      [key]: preferences[key].includes(value)
+        ? preferences[key].filter((choice) => choice !== value)
+        : [...preferences[key], value],
+    }
+
     setPreferences(next)
   }
+
   function save(event) {
     event.preventDefault()
+
     if (!name.trim()) return toast.error('Please enter your name')
+
     updateName(name.trim())
     localStorage.setItem('enstyra-demo-preferences', JSON.stringify(preferences))
     toast.success('Your style preferences are saved')
   }
-  return <div className="page-stack"><PageIntro label="YOUR PERSONAL STYLE" title="A little about you." description="Your preferences help make this space feel more like your own." action={<Link className="button button-outline" to="/settings">Account settings <ChevronRight size={15} /></Link>} /><div className="profile-layout"><form className="profile-card" onSubmit={save}><div className="profile-identity"><span className="profile-avatar">{(name || 'A').slice(0, 1).toUpperCase()}</span><div><h2>{name || 'Your profile'}</h2><p>{user?.email}</p><span className="demo-badge">DEMO PROFILE</span></div></div><label className="form-field"><span>Your name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label><section className="preference-group"><h3>How would you describe your style?</h3><p>Choose as many as feel right.</p><div className="choice-chips">{styleChoices.map((choice) => <button type="button" key={choice} onClick={() => toggle('styles', choice)} className={preferences.styles.includes(choice) ? 'chosen' : ''}>{preferences.styles.includes(choice) && <Check size={12} />}{choice}</button>)}</div></section><section className="preference-group"><h3>Colours you tend to reach for</h3><p>We’ll keep your palette in mind.</p><div className="choice-chips">{paletteChoices.map((choice) => <button type="button" key={choice} onClick={() => toggle('colours', choice)} className={preferences.colours.includes(choice) ? 'chosen' : ''}>{preferences.colours.includes(choice) && <Check size={12} />}{choice}</button>)}</div></section><label className="form-field"><span>What are you usually dressing for?</span><select value={preferences.occasion} onChange={(e) => setPreferences({ ...preferences, occasion: e.target.value })}><option>A little bit of everything</option><option>Work and weekdays</option><option>Time off and weekends</option><option>Special occasions</option></select></label><button className="button button-dark">Save preferences <ArrowRight size={15} /></button></form><aside className="profile-aside"><Sparkles size={20} /><h3>Your style, your call.</h3><p>Your personal taste is always the most important signal. Preferences are stored only in this browser demo.</p><img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=650&q=85" alt="Personal style inspiration" /></aside></div></div>
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="YOUR PERSONAL STYLE"
+        title="A little about you."
+        description="Your preferences help make this space feel more like your own."
+        action={
+          <Link className="button button-outline" to="/settings">
+            Account settings <ChevronRight size={15} />
+          </Link>
+        }
+      />
+
+      <div className="profile-layout">
+        <form className="profile-card" onSubmit={save}>
+          <div className="profile-identity">
+            <span className="profile-avatar">{(name || 'A').slice(0, 1).toUpperCase()}</span>
+            <div>
+              <h2>{name || 'Your profile'}</h2>
+              <p>{user?.email}</p>
+              <span className="demo-badge">DEMO PROFILE</span>
+            </div>
+          </div>
+
+          <label className="form-field">
+            <span>Your name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+
+          <section className="preference-group">
+            <h3>How would you describe your style?</h3>
+            <p>Choose as many as feel right.</p>
+            <div className="choice-chips">
+              {styleChoices.map((choice) => (
+                <button
+                  type="button"
+                  key={choice}
+                  onClick={() => toggle('styles', choice)}
+                  className={preferences.styles.includes(choice) ? 'chosen' : ''}
+                >
+                  {preferences.styles.includes(choice) && <Check size={12} />}
+                  {choice}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="preference-group">
+            <h3>Colours you tend to reach for</h3>
+            <p>We’ll keep your palette in mind.</p>
+            <div className="choice-chips">
+              {paletteChoices.map((choice) => (
+                <button
+                  type="button"
+                  key={choice}
+                  onClick={() => toggle('colours', choice)}
+                  className={preferences.colours.includes(choice) ? 'chosen' : ''}
+                >
+                  {preferences.colours.includes(choice) && <Check size={12} />}
+                  {choice}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <label className="form-field">
+            <span>What are you usually dressing for?</span>
+            <select
+              value={preferences.occasion}
+              onChange={(e) => setPreferences({ ...preferences, occasion: e.target.value })}
+            >
+              <option>A little bit of everything</option>
+              <option>Work and weekdays</option>
+              <option>Time off and weekends</option>
+              <option>Special occasions</option>
+            </select>
+          </label>
+
+          <button className="button button-dark">
+            Save preferences <ArrowRight size={15} />
+          </button>
+        </form>
+
+        <aside className="profile-aside">
+          <Sparkles size={20} />
+          <h3>Your style, your call.</h3>
+          <p>Your personal taste is always the most important signal. Preferences are stored only in this browser demo.</p>
+          <img
+            src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=650&q=85"
+            alt="Personal style inspiration"
+          />
+        </aside>
+      </div>
+    </div>
+  )
 }
 
 export function Settings() {
   const { user, signOut } = useAuth()
   const navigate = useNavigate()
   const [updates, setUpdates] = useState(true)
-  function logout() { signOut(); navigate('/login') }
-  return <div className="page-stack"><PageIntro label="YOUR ACCOUNT" title="Settings." description="Manage your account and the way you hear from ENSTYRA." /><div className="settings-list"><section><p className="eyebrow">ACCOUNT DETAILS</p><div><span><strong>Name</strong><small>{user?.name}</small></span><Link to="/profile">Edit profile <ChevronRight size={14} /></Link></div><div><span><strong>Email address</strong><small>{user?.email}</small></span><span className="demo-badge">DEMO ACCOUNT</span></div><div><span><strong>Password</strong><small>Never stored in this demo</small></span><span>Unavailable</span></div></section><section><p className="eyebrow">COMMUNICATIONS</p><div><span><strong>Occasional notes from ENSTYRA</strong><small>Thoughtful updates and wardrobe inspiration.</small></span><button className={`toggle${updates ? ' on' : ''}`} aria-label="Toggle email updates" aria-pressed={updates} onClick={() => setUpdates(!updates)}><i /></button></div></section><section><p className="eyebrow">YOUR SESSION</p><div><span><strong>Sign out</strong><small>End this demo session on this device.</small></span><button className="button button-outline" onClick={logout}>Sign out <ArrowRight size={14} /></button></div></section></div></div>
+
+  function logout() {
+    signOut()
+    navigate('/login')
+  }
+
+  return (
+    <div className="page-stack">
+      <PageIntro
+        label="YOUR ACCOUNT"
+        title="Settings."
+        description="Manage your account and the way you hear from ENSTYRA."
+      />
+
+      <div className="settings-list">
+        <section>
+          <p className="eyebrow">ACCOUNT DETAILS</p>
+          <div>
+            <span><strong>Name</strong><small>{user?.name}</small></span>
+            <Link to="/profile">Edit profile <ChevronRight size={14} /></Link>
+          </div>
+          <div>
+            <span><strong>Email address</strong><small>{user?.email}</small></span>
+            <span className="demo-badge">DEMO ACCOUNT</span>
+          </div>
+          <div>
+            <span><strong>Password</strong><small>Never displayed</small></span>
+            <span>Protected</span>
+          </div>
+        </section>
+
+        <section>
+          <p className="eyebrow">COMMUNICATIONS</p>
+          <div>
+            <span>
+              <strong>Occasional notes from ENSTYRA</strong>
+              <small>Thoughtful updates and wardrobe inspiration.</small>
+            </span>
+            <button
+              className={`toggle${updates ? ' on' : ''}`}
+              aria-label="Toggle email updates"
+              aria-pressed={updates}
+              onClick={() => setUpdates(!updates)}
+            >
+              <i />
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <p className="eyebrow">YOUR SESSION</p>
+          <div>
+            <span>
+              <strong>Sign out</strong>
+              <small>End your session on this device.</small>
+            </span>
+            <button className="button button-outline" onClick={logout}>
+              Sign out <ArrowRight size={14} />
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  )
 }
 
 export function NotFound() {
-  return <main className="not-found"><p className="eyebrow">404 · NOT FOUND</p><h1>This page isn’t in your wardrobe.</h1><p>Let’s get you back to something familiar.</p><Link className="button button-dark" to="/">Return home <ArrowRight size={15} /></Link></main>
+  return (
+    <main className="not-found">
+      <p className="eyebrow">404 · NOT FOUND</p>
+      <h1>This page isn’t in your wardrobe.</h1>
+      <p>Let’s get you back to something familiar.</p>
+      <Link className="button button-dark" to="/">
+        Return home <ArrowRight size={15} />
+      </Link>
+    </main>
+  )
 }

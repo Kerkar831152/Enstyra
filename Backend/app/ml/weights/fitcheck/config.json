@@ -1,0 +1,37 @@
+{
+  "d_ff": 512,
+  "d_model": 256,
+  "dropout": 0.1,
+  "fitcheck": {
+    "categories": [
+      "<pad>",
+      "unknown",
+      "accessories",
+      "all-body",
+      "bags",
+      "bottoms",
+      "hats",
+      "jewellery",
+      "outerwear",
+      "scarves",
+      "shoes",
+      "sunglasses",
+      "tops"
+    ],
+    "encoder": {
+      "repo": "patrickjohncyh/fashion-clip",
+      "revision": "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
+    },
+    "features": [
+      "image",
+      "text"
+    ],
+    "features_l2_normalised": true,
+    "seed": 2,
+    "trained_on": "Polyvore Outfits (disjoint)"
+  },
+  "in_dim": 1024,
+  "input_norm": true,
+  "n_heads": 8,
+  "n_layers": 2
+}

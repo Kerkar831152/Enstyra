@@ -2,73 +2,42 @@
 import sys
 from pathlib import Path
 
-import torch
 from PIL import Image
 
-from app.ml.model_loader import load_fashion_model
+from app.ml.clothing_classifier import classify_clothing
 from app.ml.segmentation import generate_clothing_mask
 from app.ml.color_extractor import extract_dominant_colors
-from app.ml.color_classifier import classify_color
-
-
-CANDIDATE_CATEGORIES = [
-    "a photograph of a t-shirt",
-    "a photograph of a shirt",
-    "a photograph of a denim jacket",
-    "a photograph of a hoodie",
-    "a photograph of a sweater",
-    "a photograph of a pair of jeans",
-    "a photograph of trousers",
-    "a photograph of a skirt",
-    "a photograph of a dress",
-    "a photograph of a pair of shorts",
-    "a photograph of a pair of shoes",
-    "a photograph of a handbag",
-]
+from app.ml.outfit_analyzer import aggregate_colors
 
 
 def analyze_clothing(image_path: str):
+    """
+    Analyse a single clothing item using fine-tuned FashionCLIP,
+    U2Net segmentation and garment colour extraction.
+    """
 
     path = Path(image_path)
 
     if not path.is_file():
         raise FileNotFoundError(f"Image not found: {path}")
 
-    image = Image.open(path).convert("RGB")
+    with Image.open(path) as source:
+        image = source.convert("RGB")
 
-    # 1. Load FashionCLIP.
-    model, processor, device = load_fashion_model()
+    # 1. Classify the garment.
+    print("\nClassifying garment...")
 
-    # 2. Prepare image and category descriptions.
-    inputs = processor(
-        text=CANDIDATE_CATEGORIES,
-        images=image,
-        return_tensors="pt",
-        padding=True
+    classification = classify_clothing(
+        str(path),
+        top_k=5
     )
 
-    inputs = {
-        key: value.to(device)
-        for key, value in inputs.items()
-    }
+    # 2. Generate garment foreground mask.
+    print("Generating clothing segmentation mask...")
 
-    # 3. Run FashionCLIP inference.
-    with torch.inference_mode():
-        outputs = model(**inputs)
-
-    scores = outputs.logits_per_image.softmax(dim=1)[0]
-
-    ranked_categories = sorted(
-        zip(CANDIDATE_CATEGORIES, scores.tolist()),
-        key=lambda item: item[1],
-        reverse=True
-    )
-
-    # 4. Generate garment foreground mask.
-    print("\nGenerating clothing segmentation mask...")
     clothing_mask = generate_clothing_mask(image)
 
-    # 5. Extract colours only from segmented pixels.
+    # 3. Extract colours from garment pixels only.
     print("Extracting garment colours...")
 
     extracted_colors = extract_dominant_colors(
@@ -77,37 +46,27 @@ def analyze_clothing(image_path: str):
         mask=clothing_mask
     )
 
-    # 6. Classify extracted colours.
-    classified_colors = []
+    # 4. Merge similar colour clusters.
+    classified_colors = aggregate_colors(extracted_colors)
 
-    for color in extracted_colors:
-        color_name = classify_color(color["rgb"])
+    # 5. Build final analysis.
+    predictions = classification["predictions"]
 
-        classified_colors.append({
-            "name": color_name,
-            "rgb": color["rgb"],
-            "hex": color["hex"],
-            "percentage": color["percentage"]
-        })
-
-    # 7. Build analysis result.
-    result = {
+    return {
         "image": path.name,
         "category": {
-            "name": ranked_categories[0][0],
-            "score": round(ranked_categories[0][1], 4)
+            "name": classification["predicted_category"],
+            "score": classification["score"]
         },
         "category_alternatives": [
             {
-                "name": name,
-                "score": round(score, 4)
+                "name": item["category"],
+                "score": item["score"]
             }
-            for name, score in ranked_categories[1:4]
+            for item in predictions[1:4]
         ],
         "dominant_colors": classified_colors
     }
-
-    return result
 
 
 if __name__ == "__main__":

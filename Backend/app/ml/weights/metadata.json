@@ -1,0 +1,27 @@
+{
+    "project": "ENSTYRA",
+    "model": "patrickjohncyh/fashion-clip",
+    "task": "15-class clothing classification",
+    "target_classes": [
+        "Tshirts",
+        "Shirts",
+        "Kurtas",
+        "Tops",
+        "Briefs",
+        "Bra",
+        "Dresses",
+        "Sarees",
+        "Sweatshirts",
+        "Sweaters",
+        "Jackets",
+        "Innerwear Vests",
+        "Kurtis",
+        "Tunics",
+        "Nightdress"
+    ],
+    "validation_accuracy": 0.9043006586594343,
+    "validation_macro_f1": 0.7691079728926112,
+    "best_epoch": 5,
+    "trainable_transformer_layers": 2,
+    "classifier_hidden_dim": 256
+}

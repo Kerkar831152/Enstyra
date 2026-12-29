@@ -35,6 +35,7 @@ from app.schemas.clothing_item import (
     ClothingItemUpdate,
     ClothingItemResponse
 )
+from app.schemas.user import FashionContext
 
 from app.ml.outfit_analyzer import analyze_outfit
 from app.ml.clothing_analyzer import analyze_clothing
@@ -158,6 +159,7 @@ def get_my_outfit_analyses(
 def get_wardrobe_recommendations(
     top_k: int = Query(default=10, ge=1, le=10),
     saved_signatures: str | None = Query(default=None, max_length=10000),
+    fashion_context: FashionContext | None = Query(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -187,6 +189,12 @@ def get_wardrobe_recommendations(
         for signature in (saved_signatures or "").split(",")
         if signature
     ][:100]
+    saved_preferences = current_user.style_preferences or {}
+    selected_context = (
+        fashion_context
+        or saved_preferences.get("fashion_context")
+        or "streetwear"
+    )
 
     try:
         result = recommend_personalized_products(
@@ -196,6 +204,7 @@ def get_wardrobe_recommendations(
             style_preferences=current_user.style_preferences or {},
             top_k=top_k,
             saved_signatures=saved,
+            fashion_context=selected_context,
         )
 
         result["skipped_items"] = skipped_items

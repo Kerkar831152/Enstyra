@@ -122,28 +122,43 @@ CATEGORY_MAP = {
     "sunglasses": "sunglasses",
 }
 
-COMPLEMENTARY_CATEGORIES = {
-    "tops": ("trousers", "jeans", "jacket"),
-    "bottoms": ("t-shirt", "casual shirt", "jacket"),
-    "outerwear": ("t-shirt", "casual shirt", "trousers"),
-    "shoes": ("casual shirt", "trousers", "jeans"),
-    "all-body": ("jacket", "sneakers", "bag"),
+FASHION_CONTEXT_PRODUCTS = {
+    "streetwear": (
+        ("oversized T-shirt", "t-shirt", "oversized relaxed-fit"),
+        ("hoodie", "sweatshirt", "relaxed-fit hoodie"),
+        ("sweatshirt", "sweatshirt", "relaxed-fit sweatshirt"),
+        ("cargo trousers", "trousers", "cargo relaxed-fit"),
+        ("relaxed-fit jeans", "jeans", "relaxed-fit"),
+        ("sneakers", "sneakers", "streetwear sneakers"),
+        ("lightweight jacket", "jacket", "lightweight layering"),
+        ("cap", "hats", "streetwear cap"),
+        ("crossbody bag", "bags", "streetwear crossbody bag"),
+    ),
+    "college_wear": (
+        ("casual T-shirt", "t-shirt", "comfortable everyday casual"),
+        ("casual shirt", "casual shirt", "comfortable everyday casual"),
+        ("sweatshirt", "sweatshirt", "comfortable college casual"),
+        ("jeans", "jeans", "comfortable everyday casual"),
+        ("chinos", "chinos", "comfortable everyday casual"),
+        ("sneakers", "sneakers", "comfortable college footwear"),
+        ("casual shoes", "shoes", "comfortable casual footwear"),
+        ("lightweight jacket", "jacket", "lightweight everyday layering"),
+    ),
 }
 
-DISCOVERY_CATEGORIES = (
-    "t-shirt",
-    "casual shirt",
-    "sweatshirt",
-    "overshirt",
-    "sweater",
-    "trousers",
-    "jeans",
-    "chinos",
-    "jacket",
-    "blazer",
-    "sneakers",
-    "loafers",
-)
+FASHION_CONTEXT_LABELS = {
+    "streetwear": "streetwear",
+    "college_wear": "college wear",
+}
+
+COMPATIBLE_CATEGORY_GROUPS = {
+    frozenset(("tops", "bottoms")),
+    frozenset(("bottoms", "shoes")),
+    frozenset(("tops", "outerwear")),
+    frozenset(("bottoms", "outerwear")),
+    frozenset(("tops", "hats")),
+    frozenset(("tops", "bags")),
+}
 
 COLOR_TERMS = (
     "black", "white", "cream", "ivory", "beige", "stone", "grey", "gray",
@@ -642,11 +657,17 @@ def _preference_values(style_preferences, key):
     ][:3]
 
 
-def _build_product_search_item(category, gender, preferences, anchor=None):
+def _build_product_search_item(
+    product_spec,
+    gender,
+    preferences,
+    fashion_context,
+    anchor=None,
+):
     styles = _preference_values(preferences, "styles")
     colours = _preference_values(preferences, "colours")
     occasion = preferences.get("occasion")
-    description_parts = []
+    description_parts = [FASHION_CONTEXT_LABELS[fashion_context]]
 
     if anchor:
         anchor_description = " ".join(
@@ -676,11 +697,14 @@ def _build_product_search_item(category, gender, preferences, anchor=None):
                 "in the palette of " + ", ".join(wardrobe_colours[:4])
             )
 
+    product_name, category, product_style = product_spec
+    search_style = ", ".join([product_style, *styles]).strip()
+
     return {
-        "name": category,
+        "name": product_name,
         "category": category,
         "gender": gender,
-        "style": ", ".join(styles),
+        "style": search_style,
         "color": ", ".join(colours),
         "occasion": occasion or "",
         "season": anchor.get("season") if anchor else "",
@@ -688,43 +712,54 @@ def _build_product_search_item(category, gender, preferences, anchor=None):
     }
 
 
-def _build_personalized_search_specs(wardrobe_items, gender, preferences):
+def _build_personalized_search_specs(
+    wardrobe_items,
+    gender,
+    preferences,
+    fashion_context,
+):
     specs = []
     seen_items = set()
+    context_products = FASHION_CONTEXT_PRODUCTS[fashion_context]
+
+    for product_spec in context_products:
+        specs.append({
+            "section": "discover_style",
+            "kind": "discovery",
+            "search_item": _build_product_search_item(
+                product_spec,
+                gender,
+                preferences,
+                fashion_context,
+            ),
+        })
 
     for anchor in wardrobe_items:
         item_id = str(anchor.get("id"))
         group = map_category(anchor.get("category"))
-        if item_id in seen_items or group not in COMPLEMENTARY_CATEGORIES:
+        if item_id in seen_items or group == "unknown":
             continue
         seen_items.add(item_id)
 
-        for category in COMPLEMENTARY_CATEGORIES[group]:
+        for product_spec in context_products:
+            category_group = map_category(product_spec[1])
+            if frozenset((group, category_group)) not in COMPATIBLE_CATEGORY_GROUPS:
+                continue
             specs.append({
                 "section": "complete_wardrobe",
                 "kind": "complement",
                 "anchor": anchor,
                 "search_item": _build_product_search_item(
-                    category,
+                    product_spec,
                     gender,
                     preferences,
+                    fashion_context,
                     anchor,
                 ),
             })
 
         if len(seen_items) >= MAX_PERSONALIZED_ANCHORS:
             break
-
-    for category in DISCOVERY_CATEGORIES:
-        specs.append({
-            "section": "discover_style",
-            "kind": "discovery",
-            "search_item": _build_product_search_item(
-                category,
-                gender,
-                preferences,
-            ),
-        })
 
     unique_queries = {}
     for spec in specs:
@@ -775,7 +810,14 @@ def _make_product_candidate(spec, result):
     query_item = spec["search_item"]
     category = query_item["category"]
     title = str(result.get("title") or "").strip()
-    source_key = result.get("source_url") or result.get("image_url") or title
+    if len(title) > 100:
+        title = title[:97].rsplit(" ", 1)[0].rstrip() + "..."
+    source_key = (
+        result.get("image_url")
+        or result.get("thumbnail_url")
+        or result.get("source_url")
+        or title
+    )
     product_key = hashlib.sha256(
         f"{category.lower()}|{source_key}".encode("utf-8")
     ).hexdigest()[:20]
@@ -783,7 +825,10 @@ def _make_product_candidate(spec, result):
         "id": f"product-{product_key}",
         "name": title or category.title(),
         "category": category,
-        "color": _product_colour(title) or query_item.get("color"),
+        "color": (
+            _product_colour(title)
+            or _product_colour(query_item.get("color"))
+        ),
         "style": query_item.get("style") or "",
         "description": query_item.get("description") or (
             query_item.get("occasion") or ""
@@ -822,14 +867,53 @@ def _pair_signature(recommendation):
     return tuple(sorted(str(item["id"]) for item in recommendation["items"]))
 
 
-def _select_personalized_pairs(scored_pairs, top_k, key, saved_signatures):
+def _pair_image_signatures(recommendation):
+    return {
+        str(image_url)
+        for item in recommendation["items"]
+        for image in item.get("external_images", [])[:1]
+        for key in ("thumbnail_url", "image_url", "source_url")
+        for image_url in (image.get(key),)
+        if image_url
+    }
+
+
+def _pair_has_duplicate_images(recommendation):
+    item_images = [
+        {
+            str(image.get(key))
+            for image in item.get("external_images", [])[:1]
+            for key in ("thumbnail_url", "image_url", "source_url")
+            if image.get(key)
+        }
+        for item in recommendation["items"]
+    ]
+    return any(
+        not images or any(
+            images.intersection(other_images)
+            for other_images in item_images[index + 1:]
+        )
+        for index, images in enumerate(item_images)
+    )
+
+
+def _select_personalized_pairs(
+    scored_pairs,
+    top_k,
+    key,
+    saved_signatures,
+    excluded_product_ids=(),
+    excluded_image_signatures=(),
+):
     if not scored_pairs:
         return []
 
     pool = sorted(
         scored_pairs,
-        key=lambda recommendation: recommendation["score"],
-        reverse=True,
+        key=lambda recommendation: (
+            -recommendation["score"],
+            _pair_signature(recommendation),
+        ),
     )[:min(len(scored_pairs), max(top_k * 8, top_k))]
 
     with _recommendation_lock:
@@ -839,16 +923,22 @@ def _select_personalized_pairs(scored_pairs, top_k, key, saved_signatures):
             for signature in saved_signatures
             if signature
         }
+        excluded_products = set(excluded_product_ids)
+        excluded_images = set(excluded_image_signatures)
 
         def choose(candidates, allow_previous=False, preselected=()):
             candidates = list(candidates)
-            random.shuffle(candidates)
             selected = list(preselected)
             selected_signatures = {_pair_signature(item) for item in selected}
             used_products = {
                 str(item["id"])
                 for recommendation in selected
                 for item in recommendation["items"]
+            }
+            used_images = {
+                image
+                for recommendation in selected
+                for image in _pair_image_signatures(recommendation)
             }
             category_pair_counts = {}
             for recommendation in selected:
@@ -870,7 +960,16 @@ def _select_personalized_pairs(scored_pairs, top_k, key, saved_signatures):
                     continue
 
                 product_ids = {str(item["id"]) for item in candidate["items"]}
+                image_signatures = _pair_image_signatures(candidate)
+                if _pair_has_duplicate_images(candidate):
+                    continue
+                if excluded_products.intersection(product_ids):
+                    continue
+                if excluded_images.intersection(image_signatures):
+                    continue
                 if used_products.intersection(product_ids):
+                    continue
+                if used_images.intersection(image_signatures):
                     continue
 
                 categories = tuple(sorted(
@@ -883,6 +982,7 @@ def _select_personalized_pairs(scored_pairs, top_k, key, saved_signatures):
                 selected.append(candidate)
                 selected_signatures.add(signature)
                 used_products.update(product_ids)
+                used_images.update(image_signatures)
                 category_pair_counts[categories] = (
                     category_pair_counts.get(categories, 0) + 1
                 )
@@ -920,6 +1020,9 @@ def _build_styling_note(products, score, preferences, inspired_by=None):
     styles = _preference_values(preferences, "styles")
     style = styles[0] if styles else ""
     occasion = preferences.get("occasion") or ""
+    fashion_context = FASHION_CONTEXT_LABELS[
+        preferences.get("fashion_context", "streetwear")
+    ]
 
     if inspired_by:
         anchor = " ".join(
@@ -933,11 +1036,12 @@ def _build_styling_note(products, score, preferences, inspired_by=None):
         )
         basis = (
             f"These {categories[0]} and {categories[1]} were selected "
-            f"around your {anchor}. "
+            f"around your {anchor} for {fashion_context}. "
         )
     else:
         basis = (
-            f"The {categories[0]} and {categories[1]} make a fresh pairing. "
+            f"The {categories[0]} and {categories[1]} make a "
+            f"{fashion_context} pairing. "
         )
 
     color_note = (
@@ -964,17 +1068,23 @@ def recommend_personalized_products(
     style_preferences=None,
     top_k=10,
     saved_signatures=(),
+    fashion_context="streetwear",
 ):
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
+    if fashion_context not in FASHION_CONTEXT_PRODUCTS:
+        raise ValueError("Fashion context must be streetwear or college_wear.")
 
     preferences = dict(style_preferences or {})
     preferences["wardrobe_items"] = wardrobe_items
+    preferences["fashion_context"] = fashion_context
     specs = _build_personalized_search_specs(
         wardrobe_items,
         gender,
         preferences,
+        fashion_context,
     )
+
     results_by_query = _search_personalized_products(specs)
 
     products_by_anchor = {}
@@ -1009,6 +1119,7 @@ def recommend_personalized_products(
             "model": "ENSTYRA Outfit Compatibility V2",
             "model_epoch": None,
             "recommendations": [],
+            "fashion_context": fashion_context,
             "recommendation_sections": [
                 {
                     "id": "complete_wardrobe",
@@ -1074,7 +1185,10 @@ def recommend_personalized_products(
         for first, second in product(candidates, repeat=2):
             if first["id"] >= second["id"]:
                 continue
-            if map_category(first["category"]) == map_category(second["category"]):
+            if frozenset((
+                map_category(first["category"]),
+                map_category(second["category"]),
+            )) not in COMPATIBLE_CATEGORY_GROUPS:
                 continue
 
             outfit_items = [first, second]
@@ -1105,7 +1219,10 @@ def recommend_personalized_products(
             continue
         if first["id"] not in prepared_products or second["id"] not in prepared_products:
             continue
-        if map_category(first["category"]) == map_category(second["category"]):
+        if frozenset((
+            map_category(first["category"]),
+            map_category(second["category"]),
+        )) not in COMPATIBLE_CATEGORY_GROUPS:
             continue
 
         feature_tuples = [item_features(first), item_features(second)]
@@ -1122,6 +1239,8 @@ def recommend_personalized_products(
         })
 
     sections = []
+    selected_product_ids = set()
+    selected_image_signatures = set()
     for section_id, title, scored_pairs in (
         ("complete_wardrobe", "Complete Your Wardrobe", complete_pairs),
         ("discover_style", "Discover Your Style", discovery_pairs),
@@ -1129,11 +1248,19 @@ def recommend_personalized_products(
         selected = _select_personalized_pairs(
             scored_pairs,
             top_k,
-            (user_id, section_id),
+            (user_id, fashion_context, section_id),
             saved_signatures,
+            excluded_product_ids=selected_product_ids,
+            excluded_image_signatures=selected_image_signatures,
         )
         recommendations = []
         for suggestion in selected:
+            selected_product_ids.update(
+                str(item["id"]) for item in suggestion["items"]
+            )
+            selected_image_signatures.update(
+                _pair_image_signatures(suggestion)
+            )
             items = [
                 {
                     "id": item["id"],
@@ -1190,6 +1317,7 @@ def recommend_personalized_products(
         "model_epoch": metadata["epoch"],
         "recommendation_sections": sections,
         "recommendations": combined,
+        "fashion_context": fashion_context,
         "message": (
             "No suitable product pairings were found for these preferences."
             if not combined

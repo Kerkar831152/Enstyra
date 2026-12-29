@@ -135,102 +135,98 @@ function RecommendationProductImage({ imageUrl, productName }) {
 }
 
 
-function AIOutfitCard({ outfit, index, saved, onSave }) {
+function RecommendationProductCard({
+  item,
+  outfit,
+  index,
+  fashionContext,
+  saved,
+  onSave,
+}) {
+  const image = item.external_images?.[0]
+  const imageUrl = image?.thumbnail_url || image?.image_url
+  const productName = item.name || image?.title || 'Recommended product'
   const items = outfit.items || []
-  const score = Number(outfit.compatibility_score || 0)
-
   const outfitId =
     outfit.saved_signature ||
     outfit.id ||
-    items.map((item) => item.id).sort().join('|') ||
+    items.map((product) => product.id).sort().join('|') ||
     `outfit-${index}`
+  const score = outfit.compatibility_score == null
+    ? Number.NaN
+    : Number(outfit.compatibility_score)
+  const scoreLabel = Number.isFinite(score)
+    ? `${score.toFixed(1)}% match`
+    : 'Model match unavailable'
+
+  const contextLabel = fashionContext === 'streetwear'
+    ? 'Streetwear'
+    : 'College wear'
 
   return (
-    <article className="recommendation-card">
-      <header className="recommendation-card__header">
-        <div>
-          <p className="eyebrow">AI-CURATED PAIRING {String(index + 1).padStart(2, '0')}</p>
-          <h2>{outfit.pairing_title || items.map((item) => item.category).filter(Boolean).join(' + ') || 'Outfit pairing'}</h2>
-        </div>
-        <div className="recommendation-card__actions">
-          <span className="compatibility-score">{score.toFixed(1)}% match</span>
-          <button
-            aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
-            onClick={() => onSave(outfitId)}
-            className={saved ? 'save-outfit saved' : 'save-outfit'}
-          >
-            <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
-          </button>
-        </div>
-      </header>
-      <span className="recommendation-card__type">
-        {outfit.recommendation_type === 'discover_style'
-          ? 'Style discovery'
-          : 'Wardrobe-based'}
-      </span>
-
-      <div className="recommendation-products">
-        {items.map((item) => {
-          const image = item.external_images?.[0]
-          const imageUrl = image?.thumbnail_url || image?.image_url
-          const productName = image?.title || item.name || 'Recommended piece'
-
-          return (
-            <article className="recommendation-product" key={item.id}>
-              {image?.source_url ? (
-                <a
-                  className="recommendation-product__image"
-                  href={image.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`View ${productName} product source`}
-                >
-                  <RecommendationProductImage
-                    imageUrl={imageUrl}
-                    productName={productName}
-                  />
-                </a>
-              ) : (
-                <div className="recommendation-product__image">
-                  <RecommendationProductImage
-                    imageUrl={imageUrl}
-                    productName={productName}
-                  />
-                </div>
-              )}
-              <div className="recommendation-product__details">
-                <h3>{productName}</h3>
-                <p className="recommendation-product__meta">
-                  {[
-                    item.category,
-                    item.color || item.colour || 'Colour in listing',
-                  ].filter(Boolean).join(' · ')}
-                </p>
-                <p>
-                  {[item.style, item.description].filter(Boolean).join(' · ') ||
-                    'Selected to complement this pairing.'}
-                </p>
-                {image?.source && <small>{image.source}</small>}
-              </div>
-            </article>
-          )
-        })}
-      </div>
-
-      {outfit.inspired_by && (
-        <p className="recommendation-inspiration">
-          Inspired by your {[
-            outfit.inspired_by.color,
-            outfit.inspired_by.name,
-            outfit.inspired_by.category,
-          ].filter(Boolean).join(' ')}
+    <article className="recommendation-product recommendation-product--single">
+      <header className="recommendation-product__header">
+        <p className="eyebrow">
+          {contextLabel} · Combination {String(index + 1).padStart(2, '0')}
         </p>
+        <span className="compatibility-score">{scoreLabel}</span>
+        <button
+          aria-label={saved ? 'Unsave product combination' : 'Save product combination'}
+          onClick={() => onSave(outfitId)}
+          className={saved ? 'save-outfit saved' : 'save-outfit'}
+        >
+          <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
+        </button>
+      </header>
+
+      {image?.source_url ? (
+        <a
+          className="recommendation-product__image"
+          href={image.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`View ${productName} product source`}
+        >
+          <RecommendationProductImage
+            imageUrl={imageUrl}
+            productName={productName}
+          />
+        </a>
+      ) : (
+        <div className="recommendation-product__image">
+          <RecommendationProductImage
+            imageUrl={imageUrl}
+            productName={productName}
+          />
+        </div>
       )}
 
-      <p className="recommendation-explanation">
-        {outfit.styling_note ||
-          `Outfit Transformer V2 scored this combination at ${score.toFixed(1)}% compatibility.`}
-      </p>
+      <div className="recommendation-product__details">
+        <h3 title={productName}>{productName}</h3>
+        <p className="recommendation-product__meta">
+          {[
+            item.category,
+            item.color || item.colour || 'Colour in listing',
+          ].filter(Boolean).join(' · ')}
+        </p>
+        <p>
+          {[item.style, item.description].filter(Boolean).join(' · ') ||
+            'Selected to complement the chosen fashion context.'}
+        </p>
+        {image?.source && <small>{image.source}</small>}
+        {outfit.inspired_by && (
+          <small className="recommendation-product__inspiration">
+            Inspired by your {[outfit.inspired_by.color, outfit.inspired_by.name, outfit.inspired_by.category]
+              .filter(Boolean)
+              .join(' ')}
+          </small>
+        )}
+        {outfit.styling_note && (
+          <p className="recommendation-product__explanation">
+            {outfit.styling_note}
+          </p>
+        )}
+      </div>
     </article>
   )
 }
@@ -1021,6 +1017,9 @@ function readSavedRecommendations(userId) {
 
 export function Recommendations() {
   const { user } = useAuth()
+  const [fashionContext, setFashionContext] = useState(
+    user?.style_preferences?.fashion_context || 'streetwear'
+  )
   const savedStorageKey = user?.id
     ? `enstyra-saved-recommendations:${user.id}`
     : null
@@ -1041,6 +1040,7 @@ export function Recommendations() {
         params: {
           top_k: 10,
           saved_signatures: savedRef.current.join(','),
+          fashion_context: fashionContext,
         },
         timeout: 180000,
       })
@@ -1069,17 +1069,22 @@ export function Recommendations() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [fashionContext])
 
   useEffect(() => {
     let active = true
 
     async function fetchInitialRecommendations() {
+      setLoading(true)
+      setError('')
+      setMessage('')
+
       try {
         const response = await api.get('/clothing/recommendations', {
           params: {
             top_k: 10,
             saved_signatures: savedRef.current.join(','),
+            fashion_context: fashionContext,
           },
           timeout: 180000,
         })
@@ -1119,7 +1124,7 @@ export function Recommendations() {
     return () => {
       active = false
     }
-  }, [])
+  }, [fashionContext])
 
   function save(id) {
     const wasSaved = savedRef.current.includes(id)
@@ -1144,7 +1149,7 @@ export function Recommendations() {
       <PageIntro
         label="AI-POWERED STYLING"
         title="Find your next favourite."
-        description="Complete outfits with your wardrobe, or discover new products chosen for your personal style."
+        description="Explore focused streetwear and college-wear products, matched to your wardrobe and preferences."
         action={
           <button
             className="button button-outline"
@@ -1161,15 +1166,35 @@ export function Recommendations() {
         <Sparkles size={17} />
 
         <p>
-          <strong>Personal style, product by product.</strong>
+          <strong>Explore one style context at a time.</strong>
           <br />
-          Outfit Transformer V2 scores each pairing. Product images come from
-          external search results; wardrobe photos are never shown here.
+          Product searches follow your selected context. Outfit Transformer V2
+          scores each proposed combination; only external product images are shown.
         </p>
 
         <Link to="/wardrobe">
           Edit wardrobe details <ArrowRight size={14} />
         </Link>
+      </div>
+
+      <div className="fashion-context-switch" role="group" aria-label="Recommendation fashion context">
+        <span>Explore</span>
+        <button
+          type="button"
+          aria-pressed={fashionContext === 'streetwear'}
+          className={fashionContext === 'streetwear' ? 'active' : ''}
+          onClick={() => setFashionContext('streetwear')}
+        >
+          Streetwear
+        </button>
+        <button
+          type="button"
+          aria-pressed={fashionContext === 'college_wear'}
+          className={fashionContext === 'college_wear' ? 'active' : ''}
+          onClick={() => setFashionContext('college_wear')}
+        >
+          College wear
+        </button>
       </div>
 
       {loading && (
@@ -1207,7 +1232,7 @@ export function Recommendations() {
 
           <p>
             {message ||
-              'Complete Your Wardrobe uses your clothing details; Discover Your Style can also make suggestions from your saved preferences.'}
+              `No ${fashionContext === 'streetwear' ? 'streetwear' : 'college-wear'} product combinations are available yet. Try the other context or update your wardrobe and profile preferences.`}
           </p>
 
           <Link className="button button-dark" to="/upload">
@@ -1220,43 +1245,57 @@ export function Recommendations() {
         (section) => section.recommendations?.length > 0
       ) && (
         <>
-          {sections.map((section) => (
-            <section className="recommendation-section" key={section.id}>
-              <header className="recommendation-section__header">
-                <div>
-                  <p className="eyebrow">PERSONALISED SHOPPING</p>
-                  <h2>{section.title}</h2>
-                </div>
-                <span>{section.recommendations?.length || 0} pairings</span>
-              </header>
+          {sections.map((section) => {
+            const productCards = (section.recommendations || []).flatMap(
+              (outfit, index) => {
+                const outfitId =
+                  outfit.saved_signature ||
+                  outfit.id ||
+                  outfit.items?.map((item) => item.id).sort().join('|') ||
+                  `${section.id}-${index}`
 
-              {section.recommendations?.length ? (
-                <div className="recommendations-grid">
-                  {section.recommendations.map((outfit, index) => {
-                    const outfitId =
-                      outfit.saved_signature ||
-                      outfit.id ||
-                      outfit.items?.map((item) => item.id).sort().join('|') ||
-                      `${section.id}-${index}`
+                return (outfit.items || []).map((item) => ({
+                  key: `${outfitId}:${item.id}`,
+                  outfitId,
+                  outfit,
+                  item,
+                  index,
+                }))
+              }
+            )
 
-                    return (
-                      <AIOutfitCard
-                        key={outfitId}
-                        outfit={outfit}
-                        index={index}
-                        saved={saved.includes(outfitId)}
+            return (
+              <section className="recommendation-section" key={section.id}>
+                <header className="recommendation-section__header">
+                  <div>
+                    <p className="eyebrow">PERSONALISED SHOPPING</p>
+                    <h2>{section.title}</h2>
+                  </div>
+                  <span>{productCards.length} products</span>
+                </header>
+
+                {productCards.length ? (
+                  <div className="recommendations-grid">
+                    {productCards.map((card) => (
+                      <RecommendationProductCard
+                        key={card.key}
+                        item={card.item}
+                        outfit={card.outfit}
+                        index={card.index}
+                        fashionContext={fashionContext}
+                        saved={saved.includes(card.outfitId)}
                         onSave={save}
                       />
-                    )
-                  })}
-                </div>
-              ) : (
-                <p className="recommendation-section__empty">
-                  {section.message || 'No suitable products found for this section yet.'}
-                </p>
-              )}
-            </section>
-          ))}
+                    ))}
+                  </div>
+                ) : (
+                  <p className="recommendation-section__empty">
+                    {section.message || 'No suitable products found for this section yet.'}
+                  </p>
+                )}
+              </section>
+            )
+          })}
 
           {saved.length > 0 && (
             <p className="saved-note">
@@ -1293,6 +1332,7 @@ function readPreferences(userId, profilePreferences) {
     styles: ['Relaxed classic', 'Minimal'],
     colours: ['Neutrals', 'Earth tones'],
     occasion: 'A little bit of everything',
+    fashion_context: 'streetwear',
   }
 
   if (profilePreferences) {
@@ -1400,6 +1440,22 @@ export function Profile() {
               <option value="male">Male</option>
               <option value="female">Female</option>
               <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
+          </label>
+
+          <label className="form-field">
+            <span>Preferred fashion context</span>
+            <select
+              value={preferences.fashion_context || 'streetwear'}
+              onChange={(event) =>
+                setPreferences({
+                  ...preferences,
+                  fashion_context: event.target.value,
+                })
+              }
+            >
+              <option value="streetwear">Streetwear</option>
+              <option value="college_wear">College wear</option>
             </select>
           </label>
 

@@ -5,12 +5,14 @@ from pydantic import Field
 
 
 Gender = Literal["male", "female", "prefer_not_to_say"]
+FashionContext = Literal["streetwear", "college_wear"]
 
 
 class StylePreferences(BaseModel):
     styles: list[str] = Field(default_factory=list)
     colours: list[str] = Field(default_factory=list)
     occasion: str | None = None
+    fashion_context: FashionContext = "streetwear"
 
 
 class UserCreate(BaseModel):

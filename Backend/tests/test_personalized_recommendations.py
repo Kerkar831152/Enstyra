@@ -1,8 +1,14 @@
+import hashlib
+import json
+import os
 import unittest
 from contextlib import ExitStack
+from io import BytesIO
+from urllib.error import URLError
 from unittest.mock import patch
 
 from app.ml.recommendation import outfit_recommender as recommender
+from app.ml.recommendation import product_image_search
 
 
 class _Model:
@@ -19,19 +25,21 @@ class PersonalizedRecommendationTests(unittest.TestCase):
         scored_items = []
 
         def search_product(item):
-            queries.append(recommender.build_search_query(item).lower())
+            query = recommender.build_search_query(item)
+            queries.append(query.lower())
             category = item["category"]
             color = item.get("color") or "black"
             slug = category.replace(" ", "-")
+            image_id = hashlib.sha256(query.encode("utf-8")).hexdigest()[:12]
             return [{
-                "title": f"{color} {category} product",
+                "title": f"{color} {item['name']} product",
                 "thumbnail_url": (
-                    f"https://encrypted-tbn0.gstatic.com/{slug}.jpg"
+                    f"https://encrypted-tbn0.gstatic.com/{slug}-{image_id}.jpg"
                 ),
                 "image_url": (
-                    f"https://encrypted-tbn0.gstatic.com/{slug}.jpg"
+                    f"https://encrypted-tbn0.gstatic.com/{slug}-{image_id}.jpg"
                 ),
-                "source_url": f"https://shop.example/{slug}/{color}",
+                "source_url": f"https://shop.example/{slug}/{image_id}",
                 "source": "Example shop",
             }]
 
@@ -80,7 +88,12 @@ class PersonalizedRecommendationTests(unittest.TestCase):
                 ))
 
                 first = recommender.recommend_personalized_products(
-                    wardrobe, 52, "female", preferences, top_k=2
+                    wardrobe,
+                    52,
+                    "female",
+                    preferences,
+                    top_k=2,
+                    fashion_context="streetwear",
                 )
                 first_signatures = [
                     item["saved_signature"] for item in first["recommendations"]
@@ -92,6 +105,15 @@ class PersonalizedRecommendationTests(unittest.TestCase):
                     preferences,
                     top_k=2,
                     saved_signatures=first_signatures,
+                    fashion_context="streetwear",
+                )
+                college = recommender.recommend_personalized_products(
+                    wardrobe,
+                    52,
+                    "female",
+                    preferences,
+                    top_k=2,
+                    fashion_context="college_wear",
                 )
 
         finally:
@@ -102,23 +124,38 @@ class PersonalizedRecommendationTests(unittest.TestCase):
             {"complete_wardrobe", "discover_style"},
         )
         self.assertTrue(first["recommendations"])
+        self.assertEqual(first["fashion_context"], "streetwear")
+        self.assertEqual(college["fashion_context"], "college_wear")
         self.assertTrue(any(
             "black" in query
             and "women's womenswear" in query
+            and "streetwear" in query
             and "minimalist" in query
             for query in queries
         ))
+        self.assertTrue(any("college wear" in query for query in queries))
 
+        image_urls = []
         for recommendation in first["recommendations"]:
             self.assertEqual(len(recommendation["items"]), 2)
+            category_groups = {
+                recommender.map_category(item["category"])
+                for item in recommendation["items"]
+            }
+            self.assertIn(
+                frozenset(category_groups),
+                recommender.COMPATIBLE_CATEGORY_GROUPS,
+            )
             for item in recommendation["items"]:
                 self.assertNotIn("image_url", item)
                 self.assertEqual(len(item["external_images"]), 1)
+                image_urls.append(item["external_images"][0]["image_url"])
                 self.assertTrue(
                     item["external_images"][0]["source_url"].startswith(
                         "https://shop.example/"
                     )
                 )
+        self.assertEqual(len(image_urls), len(set(image_urls)))
 
         self.assertTrue(scored_items)
         self.assertTrue(all(
@@ -129,6 +166,79 @@ class PersonalizedRecommendationTests(unittest.TestCase):
             item["saved_signature"]
             for item in refreshed["recommendations"]
         }.intersection(first_signatures))
+
+    def test_serpapi_uses_one_linked_image_and_caches_success(self):
+        product_image_search._search_images.cache_clear()
+        self.addCleanup(product_image_search._search_images.cache_clear)
+        payload = {
+            "images_results": [
+                {
+                    "original": "https://images.example/item-one.jpg",
+                    "thumbnail": "https://thumbs.example/item-one.jpg",
+                    "title": "Black oversized T-shirt",
+                    "link": "https://shop.example/item-one",
+                    "source": "Example shop",
+                },
+                {
+                    "original": "https://images.example/item-two.jpg",
+                    "thumbnail": "https://thumbs.example/item-two.jpg",
+                    "title": "Another black T-shirt",
+                    "link": "https://shop.example/item-two",
+                    "source": "Example shop",
+                },
+            ],
+        }
+
+        with patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"}):
+            with patch.object(
+                product_image_search,
+                "urlopen",
+                return_value=BytesIO(json.dumps(payload).encode("utf-8")),
+            ) as request:
+                first = product_image_search.search_product_images({
+                    "name": "oversized T-shirt",
+                    "style": "streetwear",
+                    "category": "t-shirt",
+                    "color": "black",
+                })
+                second = product_image_search.search_product_images({
+                    "name": "oversized T-shirt",
+                    "style": "streetwear",
+                    "category": "t-shirt",
+                    "color": "black",
+                })
+
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first, second)
+        self.assertEqual(
+            first[0]["source_url"],
+            "https://shop.example/item-one",
+        )
+        request.assert_called_once()
+
+    def test_serpapi_failure_returns_no_products_and_is_cached(self):
+        product_image_search._search_images.cache_clear()
+        self.addCleanup(product_image_search._search_images.cache_clear)
+        with patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"}):
+            with patch.object(
+                product_image_search,
+                "urlopen",
+                side_effect=URLError("offline"),
+            ) as request:
+                result = product_image_search.search_product_images({
+                    "name": "college sweatshirt",
+                    "category": "sweatshirt",
+                    "style": "college wear",
+                })
+                retry = product_image_search.search_product_images({
+                    "name": "college sweatshirt",
+                    "category": "sweatshirt",
+                    "style": "college wear",
+                })
+
+        self.assertEqual(result, [])
+        self.assertEqual(retry, [])
+        request.assert_called_once()
 
 
 if __name__ == "__main__":

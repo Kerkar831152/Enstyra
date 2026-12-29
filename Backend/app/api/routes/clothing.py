@@ -38,7 +38,9 @@ from app.schemas.clothing_item import (
 
 from app.ml.outfit_analyzer import analyze_outfit
 from app.ml.clothing_analyzer import analyze_clothing
-from app.ml.recommendation.outfit_recommender import recommend_outfits
+from app.ml.recommendation.outfit_recommender import (
+    recommend_personalized_products,
+)
 
 
 router = APIRouter(
@@ -154,7 +156,8 @@ def get_my_outfit_analyses(
 
 @router.get("/recommendations")
 def get_wardrobe_recommendations(
-    top_k: int = Query(default=5, ge=1, le=10),
+    top_k: int = Query(default=10, ge=1, le=10),
+    saved_signatures: str | None = Query(default=None, max_length=10000),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -165,8 +168,7 @@ def get_wardrobe_recommendations(
         .order_by(ClothingItem.created_at.desc())
     ).all()
 
-    # The recommendation model requires images.
-    usable_items = [
+    wardrobe_data = [
         {
             "id": item.id,
             "name": item.name,
@@ -177,34 +179,23 @@ def get_wardrobe_recommendations(
             "image_url": item.image_url
         }
         for item in wardrobe_items
-        if item.image_url
     ]
 
-    skipped_items = len(wardrobe_items) - len(usable_items)
-
-    if len(usable_items) < 2:
-        if skipped_items:
-            message = (
-                f"{skipped_items} wardrobe item(s) are missing uploaded "
-                "images. Add images to at least two clothing items to "
-                "receive recommendations."
-            )
-        else:
-            message = (
-                "Add at least two clothing items with images "
-                "to receive recommendations."
-            )
-
-        return {
-            "message": message,
-            "recommendations": [],
-            "skipped_items": skipped_items
-        }
+    skipped_items = sum(1 for item in wardrobe_data if not item["image_url"])
+    saved = [
+        signature
+        for signature in (saved_signatures or "").split(",")
+        if signature
+    ][:100]
 
     try:
-        result = recommend_outfits(
-            usable_items,
-            top_k=top_k
+        result = recommend_personalized_products(
+            wardrobe_data,
+            user_id=current_user.id,
+            gender=current_user.gender,
+            style_preferences=current_user.style_preferences or {},
+            top_k=top_k,
+            saved_signatures=saved,
         )
 
         result["skipped_items"] = skipped_items

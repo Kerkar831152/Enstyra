@@ -174,6 +174,7 @@ export function Register() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [gender, setGender] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -201,7 +202,7 @@ export function Register() {
     setSubmitting(true)
 
     try {
-      await register(name.trim(), email.trim(), password)
+      await register(name.trim(), email.trim(), password, gender)
       navigate('/dashboard')
     } catch (err) {
       setError(getErrorMessage(err))
@@ -254,6 +255,16 @@ export function Register() {
             setError('')
           }}
         />
+
+        <label className="form-field">
+          <span>Gender (optional)</span>
+          <select value={gender} onChange={(event) => setGender(event.target.value)}>
+            <option value="">Not specified</option>
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+            <option value="prefer_not_to_say">Prefer not to say</option>
+          </select>
+        </label>
 
         {error && <p className="form-error" role="alert">{error}</p>}
 

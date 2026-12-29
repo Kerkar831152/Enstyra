@@ -1,9 +1,18 @@
 
 from itertools import product
 from io import BytesIO
+import hashlib
 import random
+import re
 from threading import Lock
-from urllib.request import Request, urlopen
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.error import HTTPError, URLError
+from urllib.request import (
+    HTTPRedirectHandler,
+    Request,
+    build_opener,
+    urlopen,
+)
 from urllib.parse import urlparse
 
 import numpy as np
@@ -17,7 +26,10 @@ from fitcheck.model import CATEGORY_INDEX
 
 from app.ml.recommendation.model_v2_loader import load_model_v2
 from app.ml.recommendation.model_loader import load_recommendation_models
-from app.ml.recommendation.product_image_search import search_product_images
+from app.ml.recommendation.product_image_search import (
+    build_search_query,
+    search_product_images,
+)
 
 
 DEVICE = torch.device("cpu")
@@ -26,6 +38,10 @@ MAX_CANDIDATES = 200
 
 _previous_recommendations = {}
 _recommendation_lock = Lock()
+_item_feature_cache = {}
+_item_feature_lock = Lock()
+MAX_PERSONALIZED_ANCHORS = 6
+MAX_EXTERNAL_SEARCHES = 36
 
 
 CATEGORY_MAP = {
@@ -33,6 +49,13 @@ CATEGORY_MAP = {
     "tshirts": "tops",
     "shirt": "tops",
     "shirts": "tops",
+    "t-shirt": "tops",
+    "t-shirts": "tops",
+    "tee": "tops",
+    "tees": "tops",
+    "casual shirt": "tops",
+    "overshirt": "tops",
+    "overshirts": "tops",
     "top": "tops",
     "tops": "tops",
     "kurta": "tops",
@@ -50,6 +73,8 @@ CATEGORY_MAP = {
 
     "trouser": "bottoms",
     "trousers": "bottoms",
+    "chino": "bottoms",
+    "chinos": "bottoms",
     "pants": "bottoms",
     "jeans": "bottoms",
     "shorts": "bottoms",
@@ -62,6 +87,10 @@ CATEGORY_MAP = {
 
     "jacket": "outerwear",
     "jackets": "outerwear",
+    "blazer": "outerwear",
+    "blazers": "outerwear",
+    "cardigan": "outerwear",
+    "cardigans": "outerwear",
     "coat": "outerwear",
     "coats": "outerwear",
 
@@ -76,6 +105,8 @@ CATEGORY_MAP = {
     "footwear": "shoes",
     "sneaker": "shoes",
     "sneakers": "shoes",
+    "loafer": "shoes",
+    "loafers": "shoes",
     "boots": "shoes",
     "sandals": "shoes",
     "heels": "shoes",
@@ -91,6 +122,40 @@ CATEGORY_MAP = {
     "sunglasses": "sunglasses",
 }
 
+COMPLEMENTARY_CATEGORIES = {
+    "tops": ("trousers", "jeans", "jacket"),
+    "bottoms": ("t-shirt", "casual shirt", "jacket"),
+    "outerwear": ("t-shirt", "casual shirt", "trousers"),
+    "shoes": ("casual shirt", "trousers", "jeans"),
+    "all-body": ("jacket", "sneakers", "bag"),
+}
+
+DISCOVERY_CATEGORIES = (
+    "t-shirt",
+    "casual shirt",
+    "sweatshirt",
+    "overshirt",
+    "sweater",
+    "trousers",
+    "jeans",
+    "chinos",
+    "jacket",
+    "blazer",
+    "sneakers",
+    "loafers",
+)
+
+COLOR_TERMS = (
+    "black", "white", "cream", "ivory", "beige", "stone", "grey", "gray",
+    "charcoal", "navy", "blue", "brown", "tan", "olive", "green", "red",
+    "pink", "purple", "yellow", "orange",
+)
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
 
 def map_category(category):
     normalized = str(category or "").strip().lower()
@@ -100,10 +165,13 @@ def map_category(category):
 def build_description(item):
     parts = [
         item.get("name"),
+        item.get("style"),
         item.get("color"),
         item.get("pattern"),
         item.get("season"),
         item.get("category"),
+        item.get("occasion"),
+        item.get("description"),
     ]
 
     return " ".join(
@@ -113,9 +181,57 @@ def build_description(item):
     )
 
 
+def is_safe_search_thumbnail(image_url):
+    parsed_url = urlparse(str(image_url or ""))
+    hostname = (parsed_url.hostname or "").lower()
+
+    return (
+        parsed_url.scheme == "https"
+        and parsed_url.port in (None, 443)
+        and parsed_url.username is None
+        and parsed_url.password is None
+        and (
+            hostname.endswith(".gstatic.com")
+            or hostname == "gstatic.com"
+            or hostname.endswith(".googleusercontent.com")
+            or hostname == "googleusercontent.com"
+        )
+    )
+
+
+def load_search_thumbnail(item):
+    image_url = item.get("external_image_url")
+    if not is_safe_search_thumbnail(image_url):
+        raise ValueError("Search image is not hosted by a trusted image proxy.")
+
+    request = Request(
+        image_url,
+        headers={"User-Agent": "ENSTYRA/1.0"},
+    )
+
+    try:
+        with build_opener(_NoRedirectHandler()).open(
+            request,
+            timeout=20,
+        ) as response:
+            image_bytes = response.read(MAX_IMAGE_SIZE + 1)
+    except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        raise ValueError("Could not retrieve the external product image.") from exc
+
+    if len(image_bytes) > MAX_IMAGE_SIZE:
+        raise ValueError("External product image exceeds the 10 MB limit.")
+
+    try:
+        with Image.open(BytesIO(image_bytes)) as image:
+            return to_rgb(image.copy())
+    except (OSError, UnidentifiedImageError) as exc:
+        raise ValueError("Invalid external product image.") from exc
+
+
 def load_item_image(item):
     image_path = item.get("image_path")
     image_url = item.get("image_url")
+    external_image_url = item.get("external_image_url")
 
     if image_path:
         try:
@@ -125,6 +241,9 @@ def load_item_image(item):
             raise ValueError(
                 f"Could not load image for item {item.get('id')}"
             ) from exc
+
+    if external_image_url:
+        return load_search_thumbnail(item)
 
     if not image_url:
         raise ValueError(
@@ -260,6 +379,31 @@ def embed_item(item, clip_model, tokenizer, device):
     color_features = extract_color_features(image)
 
     return embedding, color_features
+
+
+def cached_item_features(item, clip_model, tokenizer, device):
+    cache_key = (
+        str(item.get("id")),
+        item.get("image_path"),
+        item.get("image_url"),
+        item.get("external_image_url"),
+        build_description(item),
+    )
+
+    with _item_feature_lock:
+        cached = _item_feature_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    features = embed_item(item, clip_model, tokenizer, device)
+    features = (features[0].cpu(), features[1].cpu())
+
+    with _item_feature_lock:
+        if len(_item_feature_cache) >= 512:
+            _item_feature_cache.pop(next(iter(_item_feature_cache)))
+        _item_feature_cache[cache_key] = features
+
+    return features
 
 
 @torch.inference_mode()
@@ -423,7 +567,12 @@ def generate_combinations(items, max_candidates=MAX_CANDIDATES):
     return candidates
 
 
-def select_fresh_recommendations(scored_outfits, top_k, wardrobe_key):
+def select_fresh_recommendations(
+    scored_outfits,
+    top_k,
+    wardrobe_key,
+    saved_signatures=(),
+):
     if not scored_outfits:
         return []
 
@@ -434,41 +583,619 @@ def select_fresh_recommendations(scored_outfits, top_k, wardrobe_key):
 
     pool = scored_outfits[:pool_size]
 
-    def signature(outfits):
-        return tuple(
-            tuple(sorted(str(item["id"]) for item in outfit["items"]))
-            for outfit in outfits
-        )
+    def outfit_signature(outfit):
+        return tuple(sorted(str(item["id"]) for item in outfit["items"]))
 
     with _recommendation_lock:
-        previous = _previous_recommendations.get(wardrobe_key)
+        previous = set(_previous_recommendations.get(wardrobe_key, ()))
+        saved = set(saved_signatures)
+        unseen = [
+            outfit for outfit in pool
+            if outfit_signature(outfit) not in previous | saved
+        ]
+        selected = random.sample(unseen, min(top_k, len(unseen)))
 
-        if len(pool) <= top_k:
-            selected = pool[:top_k]
-        else:
-            selected = random.sample(pool, top_k)
+        if len(selected) < top_k:
+            selected_signatures = {
+                outfit_signature(outfit) for outfit in selected
+            }
+            remaining = [
+                outfit for outfit in pool
+                if outfit_signature(outfit) not in selected_signatures | previous
+            ]
+            selected.extend(
+                random.sample(remaining, min(top_k - len(selected), len(remaining)))
+            )
 
-            if signature(selected) == previous:
-                alternatives = [
-                    outfit
-                    for outfit in pool
-                    if signature([outfit]) not in previous
-                ]
-
-                if alternatives:
-                    selected = random.sample(
-                        alternatives,
-                        min(top_k, len(alternatives)),
-                    )
+        if len(selected) < top_k:
+            selected_signatures = {
+                outfit_signature(outfit) for outfit in selected
+            }
+            remaining = [
+                outfit for outfit in pool
+                if outfit_signature(outfit) not in selected_signatures
+            ]
+            selected.extend(
+                random.sample(remaining, min(top_k - len(selected), len(remaining)))
+            )
 
         selected.sort(
             key=lambda result: result["score"],
             reverse=True,
         )
 
-        _previous_recommendations[wardrobe_key] = signature(selected)
+        _previous_recommendations[wardrobe_key] = tuple(
+            outfit_signature(outfit) for outfit in selected
+        )
 
     return selected
+
+
+def _preference_values(style_preferences, key):
+    values = style_preferences.get(key, [])
+    if not isinstance(values, list):
+        return []
+    return [
+        str(value).strip()
+        for value in values
+        if isinstance(value, str) and value.strip()
+    ][:3]
+
+
+def _build_product_search_item(category, gender, preferences, anchor=None):
+    styles = _preference_values(preferences, "styles")
+    colours = _preference_values(preferences, "colours")
+    occasion = preferences.get("occasion")
+    description_parts = []
+
+    if anchor:
+        anchor_description = " ".join(
+            str(value).strip()
+            for value in (
+                anchor.get("color"),
+                anchor.get("pattern"),
+                anchor.get("name"),
+                anchor.get("category"),
+            )
+            if value and str(value).strip()
+        )
+        if anchor_description:
+            description_parts.append(
+                f"to complete outfits with {anchor_description}"
+            )
+        if anchor.get("season"):
+            description_parts.append(str(anchor["season"]))
+    else:
+        wardrobe_colours = list(dict.fromkeys(
+            str(item.get("color")).strip()
+            for item in preferences.get("wardrobe_items", [])
+            if item.get("color")
+        ))
+        if wardrobe_colours:
+            description_parts.append(
+                "in the palette of " + ", ".join(wardrobe_colours[:4])
+            )
+
+    return {
+        "name": category,
+        "category": category,
+        "gender": gender,
+        "style": ", ".join(styles),
+        "color": ", ".join(colours),
+        "occasion": occasion or "",
+        "season": anchor.get("season") if anchor else "",
+        "description": " · ".join(description_parts),
+    }
+
+
+def _build_personalized_search_specs(wardrobe_items, gender, preferences):
+    specs = []
+    seen_items = set()
+
+    for anchor in wardrobe_items:
+        item_id = str(anchor.get("id"))
+        group = map_category(anchor.get("category"))
+        if item_id in seen_items or group not in COMPLEMENTARY_CATEGORIES:
+            continue
+        seen_items.add(item_id)
+
+        for category in COMPLEMENTARY_CATEGORIES[group]:
+            specs.append({
+                "section": "complete_wardrobe",
+                "kind": "complement",
+                "anchor": anchor,
+                "search_item": _build_product_search_item(
+                    category,
+                    gender,
+                    preferences,
+                    anchor,
+                ),
+            })
+
+        if len(seen_items) >= MAX_PERSONALIZED_ANCHORS:
+            break
+
+    for category in DISCOVERY_CATEGORIES:
+        specs.append({
+            "section": "discover_style",
+            "kind": "discovery",
+            "search_item": _build_product_search_item(
+                category,
+                gender,
+                preferences,
+            ),
+        })
+
+    unique_queries = {}
+    for spec in specs:
+        query_item = spec["search_item"]
+        query = build_search_query(query_item)
+        if query:
+            unique_queries.setdefault(query, query_item)
+
+    allowed_queries = set(list(unique_queries)[:MAX_EXTERNAL_SEARCHES])
+    return [
+        spec for spec in specs
+        if build_search_query(spec["search_item"]) in allowed_queries
+    ]
+
+
+def _search_personalized_products(specs):
+    query_items = {}
+    for spec in specs:
+        query_item = spec["search_item"]
+        query = build_search_query(query_item)
+        if query:
+            query_items.setdefault(query, query_item)
+
+    results_by_query = {}
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = {
+            executor.submit(search_product_images, item): query
+            for query, item in query_items.items()
+        }
+        for future in as_completed(futures):
+            results_by_query[futures[future]] = future.result()
+
+    return results_by_query
+
+
+def _product_colour(title):
+    normalized = str(title or "").lower()
+    return next(
+        (
+            colour for colour in COLOR_TERMS
+            if re.search(rf"\b{re.escape(colour)}\b", normalized)
+        ),
+        None,
+    )
+
+
+def _make_product_candidate(spec, result):
+    query_item = spec["search_item"]
+    category = query_item["category"]
+    title = str(result.get("title") or "").strip()
+    source_key = result.get("source_url") or result.get("image_url") or title
+    product_key = hashlib.sha256(
+        f"{category.lower()}|{source_key}".encode("utf-8")
+    ).hexdigest()[:20]
+    return {
+        "id": f"product-{product_key}",
+        "name": title or category.title(),
+        "category": category,
+        "color": _product_colour(title) or query_item.get("color"),
+        "style": query_item.get("style") or "",
+        "description": query_item.get("description") or (
+            query_item.get("occasion") or ""
+        ),
+        "external_images": [result],
+        "external_image_url": (
+            result.get("thumbnail_url") or result.get("image_url")
+        ),
+    }
+
+
+def _is_owned_product(product_item, wardrobe_items):
+    product_name = re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        str(product_item.get("name") or "").lower(),
+    ).strip()
+
+    for wardrobe_item in wardrobe_items:
+        wardrobe_name = re.sub(
+            r"[^a-z0-9]+",
+            " ",
+            str(wardrobe_item.get("name") or "").lower(),
+        ).strip()
+        if not wardrobe_name:
+            continue
+        if product_name == wardrobe_name:
+            return True
+        if len(wardrobe_name.split()) > 1 and wardrobe_name in product_name:
+            return True
+
+    return False
+
+
+def _pair_signature(recommendation):
+    return tuple(sorted(str(item["id"]) for item in recommendation["items"]))
+
+
+def _select_personalized_pairs(scored_pairs, top_k, key, saved_signatures):
+    if not scored_pairs:
+        return []
+
+    pool = sorted(
+        scored_pairs,
+        key=lambda recommendation: recommendation["score"],
+        reverse=True,
+    )[:min(len(scored_pairs), max(top_k * 8, top_k))]
+
+    with _recommendation_lock:
+        previous = set(_previous_recommendations.get(key, ()))
+        saved = {
+            tuple(sorted(str(signature).split("|")))
+            for signature in saved_signatures
+            if signature
+        }
+
+        def choose(candidates, allow_previous=False, preselected=()):
+            candidates = list(candidates)
+            random.shuffle(candidates)
+            selected = list(preselected)
+            selected_signatures = {_pair_signature(item) for item in selected}
+            used_products = {
+                str(item["id"])
+                for recommendation in selected
+                for item in recommendation["items"]
+            }
+            category_pair_counts = {}
+            for recommendation in selected:
+                categories = tuple(sorted(
+                    map_category(item.get("category"))
+                    for item in recommendation["items"]
+                ))
+                category_pair_counts[categories] = (
+                    category_pair_counts.get(categories, 0) + 1
+                )
+
+            for candidate in candidates:
+                signature = _pair_signature(candidate)
+                if signature in selected_signatures:
+                    continue
+                if not allow_previous and signature in previous:
+                    continue
+                if signature in saved:
+                    continue
+
+                product_ids = {str(item["id"]) for item in candidate["items"]}
+                if used_products.intersection(product_ids):
+                    continue
+
+                categories = tuple(sorted(
+                    map_category(item.get("category"))
+                    for item in candidate["items"]
+                ))
+                if category_pair_counts.get(categories, 0) >= 2:
+                    continue
+
+                selected.append(candidate)
+                selected_signatures.add(signature)
+                used_products.update(product_ids)
+                category_pair_counts[categories] = (
+                    category_pair_counts.get(categories, 0) + 1
+                )
+                if len(selected) >= top_k:
+                    break
+
+            return selected
+
+        selected = choose(pool)
+        if len(selected) < top_k:
+            selected = choose(
+                pool,
+                allow_previous=True,
+                preselected=selected,
+            )
+
+        selected.sort(
+            key=lambda recommendation: recommendation["score"],
+            reverse=True,
+        )
+        _previous_recommendations[key] = tuple(
+            _pair_signature(recommendation) for recommendation in selected
+        )
+
+    return selected
+
+
+def _build_styling_note(products, score, preferences, inspired_by=None):
+    colours = [item["color"] for item in products if item.get("color")]
+    palette = " and ".join(colours)
+    categories = [
+        item.get("category") or "clothing piece"
+        for item in products
+    ]
+    styles = _preference_values(preferences, "styles")
+    style = styles[0] if styles else ""
+    occasion = preferences.get("occasion") or ""
+
+    if inspired_by:
+        anchor = " ".join(
+            str(value)
+            for value in (
+                inspired_by.get("color"),
+                inspired_by.get("name"),
+                inspired_by.get("category"),
+            )
+            if value
+        )
+        basis = (
+            f"These {categories[0]} and {categories[1]} were selected "
+            f"around your {anchor}. "
+        )
+    else:
+        basis = (
+            f"The {categories[0]} and {categories[1]} make a fresh pairing. "
+        )
+
+    color_note = (
+        f"The {palette} tones bring visual continuity. "
+        if palette
+        else "Their visual features scored well together. "
+    )
+    style_note = (
+        f"It suits your {style} style"
+        if style
+        else "It adds a new category combination"
+    )
+    occasion_note = f" for {occasion.lower()}" if occasion else ""
+    return (
+        f"{basis}{color_note}{style_note}{occasion_note}. Outfit Transformer "
+        f"V2 scored these products {score:.1f}%."
+    )
+
+
+def recommend_personalized_products(
+    wardrobe_items,
+    user_id,
+    gender=None,
+    style_preferences=None,
+    top_k=10,
+    saved_signatures=(),
+):
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
+    preferences = dict(style_preferences or {})
+    preferences["wardrobe_items"] = wardrobe_items
+    specs = _build_personalized_search_specs(
+        wardrobe_items,
+        gender,
+        preferences,
+    )
+    results_by_query = _search_personalized_products(specs)
+
+    products_by_anchor = {}
+    discovery_products = []
+    seen_products = set()
+
+    for spec in specs:
+        query = build_search_query(spec["search_item"])
+        results = results_by_query.get(query, [])
+        if not results:
+            continue
+        candidate = _make_product_candidate(spec, results[0])
+
+        if spec["kind"] == "complement":
+            if _is_owned_product(candidate, wardrobe_items):
+                continue
+            anchor_id = str(spec["anchor"]["id"])
+            products_by_anchor.setdefault(anchor_id, [])
+            product_key = (anchor_id, candidate["id"])
+            if product_key not in seen_products:
+                seen_products.add(product_key)
+                products_by_anchor[anchor_id].append(candidate)
+        elif spec["kind"] == "discovery":
+            if _is_owned_product(candidate, wardrobe_items):
+                continue
+            if candidate["id"] not in seen_products:
+                seen_products.add(candidate["id"])
+                discovery_products.append(candidate)
+
+    if not products_by_anchor and len(discovery_products) < 2:
+        return {
+            "model": "ENSTYRA Outfit Compatibility V2",
+            "model_epoch": None,
+            "recommendations": [],
+            "recommendation_sections": [
+                {
+                    "id": "complete_wardrobe",
+                    "title": "Complete Your Wardrobe",
+                    "recommendations": [],
+                    "message": "No complementary product listings are available yet.",
+                },
+                {
+                    "id": "discover_style",
+                    "title": "Discover Your Style",
+                    "recommendations": [],
+                    "message": "No suitable external product listings are available yet.",
+                },
+            ],
+        }
+
+    model, metadata = load_model_v2()
+    model = model.to(DEVICE)
+    model.eval()
+    clip_model, tokenizer, clip_device = load_recommendation_models()
+
+    feature_cache = {}
+
+    def item_features(item):
+        key = (str(item["id"]), build_description(item))
+        if key not in feature_cache:
+            feature_cache[key] = cached_item_features(
+                item,
+                clip_model,
+                tokenizer,
+                clip_device,
+            )
+        return feature_cache[key]
+
+    prepared_products = {}
+    for product_item in discovery_products + [
+        product
+        for products in products_by_anchor.values()
+        for product in products
+    ]:
+        if product_item["id"] in prepared_products:
+            continue
+        try:
+            item_features(product_item)
+            prepared_products[product_item["id"]] = product_item
+        except ValueError as exc:
+            print(
+                f"Skipping unavailable SerpAPI image for "
+                f"{product_item.get('category')}: {exc}"
+            )
+
+    complete_pairs = []
+    for anchor in wardrobe_items[:MAX_PERSONALIZED_ANCHORS]:
+        anchor_id = str(anchor.get("id"))
+        candidates = [
+            product
+            for product in products_by_anchor.get(anchor_id, [])
+            if product["id"] in prepared_products
+        ]
+        if not candidates:
+            continue
+
+        for first, second in product(candidates, repeat=2):
+            if first["id"] >= second["id"]:
+                continue
+            if map_category(first["category"]) == map_category(second["category"]):
+                continue
+
+            outfit_items = [first, second]
+            feature_tuples = [item_features(first), item_features(second)]
+            score = score_outfit(
+                outfit_items,
+                [features[0] for features in feature_tuples],
+                [features[1] for features in feature_tuples],
+                model,
+            )
+            complete_pairs.append({
+                "items": [first, second],
+                "score": score,
+                "inspired_by": {
+                    "id": anchor.get("id"),
+                    "name": anchor.get("name"),
+                    "category": anchor.get("category"),
+                    "color": anchor.get("color"),
+                },
+            })
+
+    discovery_pairs = []
+    for first, second in product(
+        discovery_products,
+        discovery_products,
+    ):
+        if first["id"] >= second["id"]:
+            continue
+        if first["id"] not in prepared_products or second["id"] not in prepared_products:
+            continue
+        if map_category(first["category"]) == map_category(second["category"]):
+            continue
+
+        feature_tuples = [item_features(first), item_features(second)]
+        score = score_outfit(
+            [first, second],
+            [features[0] for features in feature_tuples],
+            [features[1] for features in feature_tuples],
+            model,
+        )
+        discovery_pairs.append({
+            "items": [first, second],
+            "score": score,
+            "inspired_by": None,
+        })
+
+    sections = []
+    for section_id, title, scored_pairs in (
+        ("complete_wardrobe", "Complete Your Wardrobe", complete_pairs),
+        ("discover_style", "Discover Your Style", discovery_pairs),
+    ):
+        selected = _select_personalized_pairs(
+            scored_pairs,
+            top_k,
+            (user_id, section_id),
+            saved_signatures,
+        )
+        recommendations = []
+        for suggestion in selected:
+            items = [
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "category": item["category"],
+                    "color": item.get("color"),
+                    "style": item.get("style"),
+                    "description": item.get("description"),
+                    "external_images": item["external_images"][:1],
+                }
+                for item in suggestion["items"]
+            ]
+            score = round(suggestion["score"] * 100, 2)
+            item_ids = sorted(item["id"] for item in items)
+            recommendation_id = "pair-" + hashlib.sha256(
+                "|".join(item_ids).encode("utf-8")
+            ).hexdigest()[:16]
+            title_text = " + ".join(item["name"] for item in items)
+            inspired_by = suggestion["inspired_by"]
+            recommendations.append({
+                "id": recommendation_id,
+                "saved_signature": "|".join(item_ids),
+                "pairing_title": title_text,
+                "recommendation_type": section_id,
+                "items": items,
+                "compatibility_score": score,
+                "inspired_by": inspired_by,
+                "styling_note": _build_styling_note(
+                    suggestion["items"],
+                    score,
+                    preferences,
+                    inspired_by,
+                ),
+            })
+
+        sections.append({
+            "id": section_id,
+            "title": title,
+            "recommendations": recommendations,
+            "message": (
+                "Add wardrobe pieces to get recommendations inspired by your closet."
+                if section_id == "complete_wardrobe" and not wardrobe_items
+                else ""
+            ),
+        })
+
+    combined = [
+        recommendation
+        for section in sections
+        for recommendation in section["recommendations"]
+    ]
+    return {
+        "model": "ENSTYRA Outfit Compatibility V2",
+        "model_epoch": metadata["epoch"],
+        "recommendation_sections": sections,
+        "recommendations": combined,
+        "message": (
+            "No suitable product pairings were found for these preferences."
+            if not combined
+            else ""
+        ),
+    }
 
 
 def recommend_outfits(wardrobe_items, top_k=5):
@@ -614,11 +1341,15 @@ def recommend_outfits(wardrobe_items, top_k=5):
                     "name": item.get("name"),
                     "category": item.get("category"),
                     "color": item.get("color"),
-                    "image_url": item.get("image_url"),
+                    "description": " · ".join(
+                        str(value).strip()
+                        for value in (item.get("pattern"), item.get("season"))
+                        if value and str(value).strip()
+                    ),
                     "external_images": external_image_cache.get(
                         str(item["id"]),
                         [],
-                    ),
+                    )[:1],
                 }
                 for item in items
             ],
@@ -627,6 +1358,13 @@ def recommend_outfits(wardrobe_items, top_k=5):
                 2,
             ),
             "least_compatible_item": least_compatible,
+            "styling_note": (
+                "Their visual, colour and category features make a "
+                f"{items[0].get('category') or 'clothing'} + "
+                f"{items[1].get('category') or 'clothing'} pairing; "
+                f"Outfit Transformer V2 scored it "
+                f"{round(result['score'] * 100, 2)}% compatible."
+            ),
         })
 
     return {

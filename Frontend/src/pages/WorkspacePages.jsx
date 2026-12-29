@@ -113,201 +113,124 @@ function OutfitCard({ outfit, saved, onSave }) {
 }
 
 
+function RecommendationProductImage({ imageUrl, productName }) {
+  const [unavailable, setUnavailable] = useState(!imageUrl)
+
+  if (unavailable) {
+    return (
+      <div className="recommendation-product__placeholder">
+        Image unavailable
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={imageUrl}
+      alt={productName}
+      loading="lazy"
+      onError={() => setUnavailable(true)}
+    />
+  )
+}
+
+
 function AIOutfitCard({ outfit, index, saved, onSave }) {
   const items = outfit.items || []
-  const leastCompatible = outfit.least_compatible_item
   const score = Number(outfit.compatibility_score || 0)
 
   const outfitId =
-    items.map((item) => item.id).join('-') || `outfit-${index}`
-
-  const outfitName = items
-    .map((item) => item.category)
-    .filter(Boolean)
-    .join(' + ')
+    outfit.saved_signature ||
+    outfit.id ||
+    items.map((item) => item.id).sort().join('|') ||
+    `outfit-${index}`
 
   return (
-    <article className="outfit-card">
-      <div
-        className="outfit-photo"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(${Math.max(1, Math.min(items.length, 2))}, minmax(0, 1fr))`,
-          gap: '3px',
-          overflow: 'hidden',
-          position: 'relative',
-        }}
-      >
-        {items.slice(0, 2).map((item) => (
-          <img
-            key={item.id}
-            src={getItemImage(item)}
-            alt={item.name}
-            loading="lazy"
-            style={{
-              width: '100%',
-              height: '100%',
-              minHeight: '220px',
-              objectFit: 'cover',
-            }}
-          />
-        ))}
-
-        {items.length > 2 && (
-          <span
-            style={{
-              position: 'absolute',
-              bottom: '12px',
-              left: '12px',
-              background: 'rgba(0,0,0,0.7)',
-              color: '#fff',
-              padding: '6px 10px',
-              borderRadius: '20px',
-              fontSize: '12px',
-            }}
-          >
-            +{items.length - 2} more pieces
-          </span>
-        )}
-
-        <span className="outfit-type">AI GENERATED</span>
-
-        <button
-          aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
-          onClick={() => onSave(outfitId)}
-          className={saved ? 'save-outfit saved' : 'save-outfit'}
-        >
-          <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
-        </button>
-      </div>
-
-      <div className="outfit-info">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <h3>{outfitName || `Outfit ${index + 1}`}</h3>
-
-          <strong style={{ whiteSpace: 'nowrap', fontSize: '14px' }}>
-            {score.toFixed(1)}%
-          </strong>
-        </div>
-
-        <p>{items.length} pieces selected from your wardrobe.</p>
-
+    <article className="recommendation-card">
+      <header className="recommendation-card__header">
         <div>
-          {items.map((item) => (
-            <span key={item.id}>{item.name}</span>
-          ))}
+          <p className="eyebrow">AI-CURATED PAIRING {String(index + 1).padStart(2, '0')}</p>
+          <h2>{outfit.pairing_title || items.map((item) => item.category).filter(Boolean).join(' + ') || 'Outfit pairing'}</h2>
         </div>
-
-        {leastCompatible && (
-          <p
-            style={{
-              marginTop: '12px',
-              fontSize: '12px',
-              opacity: 0.8,
-            }}
+        <div className="recommendation-card__actions">
+          <span className="compatibility-score">{score.toFixed(1)}% match</span>
+          <button
+            aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
+            onClick={() => onSave(outfitId)}
+            className={saved ? 'save-outfit saved' : 'save-outfit'}
           >
-            <strong>AI compatibility insight:</strong>{' '}
-            {leastCompatible.name} has the lowest contribution to this combination.
-          </p>
-        )}
-
-        <div
-          style={{
-            marginTop: '20px',
-            borderTop: '1px solid rgba(120,120,120,0.2)',
-            paddingTop: '16px',
-          }}
-        >
-          <h3 style={{ marginBottom: '5px' }}>
-            Shop similar products
-          </h3>
-
-          <p style={{ fontSize: '12px', opacity: 0.7 }}>
-            External product image results powered by Google Images.
-          </p>
-
-          {items.map((item) => {
-            const externalImages = item.external_images || []
-
-            return (
-              <section
-                key={item.id}
-                style={{ marginTop: '16px' }}
-              >
-                <strong style={{ fontSize: '13px' }}>
-                  {item.name}
-                </strong>
-
-                {externalImages.length > 0 ? (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                      gap: '10px',
-                      marginTop: '10px',
-                    }}
-                  >
-                    {externalImages.map((image, imageIndex) => {
-                      const imageUrl =
-                        image.thumbnail_url || image.image_url
-
-                      return (
-                        <a
-                          key={`${item.id}-${imageIndex}`}
-                          href={image.source_url || image.image_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={image.title || 'View product source'}
-                          style={{
-                            display: 'block',
-                            textDecoration: 'none',
-                            color: 'inherit',
-                          }}
-                        >
-                          <img
-                            src={imageUrl}
-                            alt={image.title || item.name}
-                            loading="lazy"
-                            style={{
-                              width: '100%',
-                              height: '150px',
-                              objectFit: 'cover',
-                              borderRadius: '8px',
-                              background: '#eee',
-                            }}
-                          />
-
-                          <small
-                            style={{
-                              display: 'block',
-                              marginTop: '5px',
-                              fontSize: '11px',
-                              opacity: 0.7,
-                            }}
-                          >
-                            {image.source || 'View source'}
-                          </small>
-                        </a>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <p style={{ fontSize: '12px', opacity: 0.6 }}>
-                    No external product images found.
-                  </p>
-                )}
-              </section>
-            )
-          })}
+            <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
+          </button>
         </div>
+      </header>
+      <span className="recommendation-card__type">
+        {outfit.recommendation_type === 'discover_style'
+          ? 'Style discovery'
+          : 'Wardrobe-based'}
+      </span>
+
+      <div className="recommendation-products">
+        {items.map((item) => {
+          const image = item.external_images?.[0]
+          const imageUrl = image?.thumbnail_url || image?.image_url
+          const productName = image?.title || item.name || 'Recommended piece'
+
+          return (
+            <article className="recommendation-product" key={item.id}>
+              {image?.source_url ? (
+                <a
+                  className="recommendation-product__image"
+                  href={image.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`View ${productName} product source`}
+                >
+                  <RecommendationProductImage
+                    imageUrl={imageUrl}
+                    productName={productName}
+                  />
+                </a>
+              ) : (
+                <div className="recommendation-product__image">
+                  <RecommendationProductImage
+                    imageUrl={imageUrl}
+                    productName={productName}
+                  />
+                </div>
+              )}
+              <div className="recommendation-product__details">
+                <h3>{productName}</h3>
+                <p className="recommendation-product__meta">
+                  {[
+                    item.category,
+                    item.color || item.colour || 'Colour in listing',
+                  ].filter(Boolean).join(' · ')}
+                </p>
+                <p>
+                  {[item.style, item.description].filter(Boolean).join(' · ') ||
+                    'Selected to complement this pairing.'}
+                </p>
+                {image?.source && <small>{image.source}</small>}
+              </div>
+            </article>
+          )
+        })}
       </div>
+
+      {outfit.inspired_by && (
+        <p className="recommendation-inspiration">
+          Inspired by your {[
+            outfit.inspired_by.color,
+            outfit.inspired_by.name,
+            outfit.inspired_by.category,
+          ].filter(Boolean).join(' ')}
+        </p>
+      )}
+
+      <p className="recommendation-explanation">
+        {outfit.styling_note ||
+          `Outfit Transformer V2 scored this combination at ${score.toFixed(1)}% compatibility.`}
+      </p>
     </article>
   )
 }
@@ -1082,9 +1005,28 @@ export function Upload() {
   )
 }
 
+function readSavedRecommendations(userId) {
+  if (!userId) return []
+
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(`enstyra-saved-recommendations:${userId}`) || '[]'
+    )
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
+
 export function Recommendations() {
-  const [recommendations, setRecommendations] = useState([])
-  const [saved, setSaved] = useState([])
+  const { user } = useAuth()
+  const savedStorageKey = user?.id
+    ? `enstyra-saved-recommendations:${user.id}`
+    : null
+  const [sections, setSections] = useState([])
+  const [saved, setSaved] = useState(() => readSavedRecommendations(user?.id))
+  const savedRef = useRef(saved)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -1097,12 +1039,22 @@ export function Recommendations() {
     try {
       const response = await api.get('/clothing/recommendations', {
         params: {
-          top_k: 5,
+          top_k: 10,
+          saved_signatures: savedRef.current.join(','),
         },
         timeout: 180000,
       })
 
-      setRecommendations(response.data.recommendations || [])
+      if (Array.isArray(response.data.recommendation_sections)) {
+        setSections(response.data.recommendation_sections)
+      } else {
+        const existing = response.data.recommendations || []
+        setSections(existing.length ? [{
+          id: 'complete_wardrobe',
+          title: 'Complete Your Wardrobe',
+          recommendations: existing,
+        }] : [])
+      }
       setMessage(response.data.message || '')
     } catch (err) {
       const detail = err.response?.data?.detail
@@ -1113,7 +1065,7 @@ export function Recommendations() {
           : 'Unable to generate outfit recommendations. Please try again.'
       )
 
-      setRecommendations([])
+      setSections([])
     } finally {
       setLoading(false)
     }
@@ -1122,40 +1074,47 @@ export function Recommendations() {
   useEffect(() => {
     let active = true
 
-    async function fetchRecommendations() {
+    async function fetchInitialRecommendations() {
       try {
         const response = await api.get('/clothing/recommendations', {
           params: {
-            top_k: 5,
+            top_k: 10,
+            saved_signatures: savedRef.current.join(','),
           },
           timeout: 180000,
         })
 
         if (!active) return
 
-        setRecommendations(response.data.recommendations || [])
-        setMessage(response.data.message || '')
+        const data = response.data
+        setSections(
+          Array.isArray(data.recommendation_sections)
+            ? data.recommendation_sections
+            : data.recommendations?.length
+              ? [{
+                  id: 'complete_wardrobe',
+                  title: 'Complete Your Wardrobe',
+                  recommendations: data.recommendations,
+                }]
+              : []
+        )
+        setMessage(data.message || '')
         setError('')
       } catch (err) {
         if (!active) return
-
         const detail = err.response?.data?.detail
-
         setError(
           typeof detail === 'string'
             ? detail
             : 'Unable to generate outfit recommendations. Please try again.'
         )
-
-        setRecommendations([])
+        setSections([])
       } finally {
-        if (active) {
-          setLoading(false)
-        }
+        if (active) setLoading(false)
       }
     }
 
-    fetchRecommendations()
+    fetchInitialRecommendations()
 
     return () => {
       active = false
@@ -1163,13 +1122,15 @@ export function Recommendations() {
   }, [])
 
   function save(id) {
-    const wasSaved = saved.includes(id)
-
-    setSaved((current) =>
-      wasSaved
-        ? current.filter((value) => value !== id)
-        : [...current, id]
-    )
+    const wasSaved = savedRef.current.includes(id)
+    const next = wasSaved
+      ? savedRef.current.filter((value) => value !== id)
+      : [...savedRef.current, id]
+    savedRef.current = next
+    setSaved(next)
+    if (savedStorageKey) {
+      localStorage.setItem(savedStorageKey, JSON.stringify(next))
+    }
 
     toast.success(
       wasSaved
@@ -1182,8 +1143,8 @@ export function Recommendations() {
     <div className="page-stack">
       <PageIntro
         label="AI-POWERED STYLING"
-        title="Outfits for you."
-        description="Personalised combinations generated from the clothes in your digital wardrobe."
+        title="Find your next favourite."
+        description="Complete outfits with your wardrobe, or discover new products chosen for your personal style."
         action={
           <button
             className="button button-outline"
@@ -1200,14 +1161,14 @@ export function Recommendations() {
         <Sparkles size={17} />
 
         <p>
-          <strong>Your wardrobe, intelligently combined.</strong>
+          <strong>Personal style, product by product.</strong>
           <br />
-          ENSTYRA uses FashionCLIP image and text embeddings with its trained
-          Outfit Transformer to score outfit compatibility.
+          Outfit Transformer V2 scores each pairing. Product images come from
+          external search results; wardrobe photos are never shown here.
         </p>
 
         <Link to="/wardrobe">
-          See my pieces <ArrowRight size={14} />
+          Edit wardrobe details <ArrowRight size={14} />
         </Link>
       </div>
 
@@ -1216,8 +1177,8 @@ export function Recommendations() {
           <Sparkles size={24} />
           <h2>Finding your combinations...</h2>
           <p>
-            Our AI stylist is analysing your wardrobe. This may take a little
-            longer the first time.
+            Our AI stylist is matching external products with your preferences
+            and wardrobe. This may take a little longer the first time.
           </p>
         </div>
       )}
@@ -1237,14 +1198,16 @@ export function Recommendations() {
         </div>
       )}
 
-      {!loading && !error && recommendations.length === 0 && (
+      {!loading && !error && !sections.some(
+        (section) => section.recommendations?.length > 0
+      ) && (
         <div className="empty-state">
           <Shirt size={24} />
           <h2>No combinations yet</h2>
 
           <p>
             {message ||
-              'Add at least two clothing items with uploaded images to generate recommendations.'}
+              'Complete Your Wardrobe uses your clothing details; Discover Your Style can also make suggestions from your saved preferences.'}
           </p>
 
           <Link className="button button-dark" to="/upload">
@@ -1253,40 +1216,54 @@ export function Recommendations() {
         </div>
       )}
 
-      {!loading && !error && recommendations.length > 0 && (
+      {!loading && !error && sections.some(
+        (section) => section.recommendations?.length > 0
+      ) && (
         <>
-          <div className="filter-tabs">
-            <span>
-              {recommendations.length} AI-generated outfit combinations
-            </span>
-          </div>
+          {sections.map((section) => (
+            <section className="recommendation-section" key={section.id}>
+              <header className="recommendation-section__header">
+                <div>
+                  <p className="eyebrow">PERSONALISED SHOPPING</p>
+                  <h2>{section.title}</h2>
+                </div>
+                <span>{section.recommendations?.length || 0} pairings</span>
+              </header>
 
-          <div className="outfit-grid">
-            {recommendations.map((outfit, index) => {
-              const outfitId =
-                outfit.items?.map((item) => item.id).join('-') ||
-                `outfit-${index}`
+              {section.recommendations?.length ? (
+                <div className="recommendations-grid">
+                  {section.recommendations.map((outfit, index) => {
+                    const outfitId =
+                      outfit.saved_signature ||
+                      outfit.id ||
+                      outfit.items?.map((item) => item.id).sort().join('|') ||
+                      `${section.id}-${index}`
 
-              return (
-                <AIOutfitCard
-                  key={outfitId}
-                  outfit={outfit}
-                  index={index}
-                  saved={saved.includes(outfitId)}
-                  onSave={save}
-                />
-              )
-            })}
-          </div>
+                    return (
+                      <AIOutfitCard
+                        key={outfitId}
+                        outfit={outfit}
+                        index={index}
+                        saved={saved.includes(outfitId)}
+                        onSave={save}
+                      />
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="recommendation-section__empty">
+                  {section.message || 'No suitable products found for this section yet.'}
+                </p>
+              )}
+            </section>
+          ))}
 
           {saved.length > 0 && (
             <p className="saved-note">
               <Heart size={14} fill="currentColor" />{' '}
-              {saved.length} saved in this session
+              {saved.length} saved for later
             </p>
           )}
-
-          {message && <p className="helper-text">{message}</p>}
         </>
       )}
     </div>
@@ -1311,32 +1288,37 @@ const paletteChoices = [
 ]
 
 
-function readPreferences() {
+function readPreferences(userId, profilePreferences) {
+  const defaults = {
+    styles: ['Relaxed classic', 'Minimal'],
+    colours: ['Neutrals', 'Earth tones'],
+    occasion: 'A little bit of everything',
+  }
+
+  if (profilePreferences) {
+    return { ...defaults, ...profilePreferences }
+  }
+
   try {
     return (
       JSON.parse(
-        localStorage.getItem('enstyra-demo-preferences') || 'null'
-      ) || {
-        styles: ['Relaxed classic', 'Minimal'],
-        colours: ['Neutrals', 'Earth tones'],
-        occasion: 'A little bit of everything',
-      }
+        localStorage.getItem(`enstyra-style-preferences:${userId}`) || 'null'
+      ) || defaults
     )
   } catch {
-    return {
-      styles: [],
-      colours: [],
-      occasion: 'A little bit of everything',
-    }
+    return defaults
   }
 }
 
 
 export function Profile() {
-  const { user, updateName } = useAuth()
+  const { user, updateProfile } = useAuth()
 
-  const [preferences, setPreferences] = useState(readPreferences)
+  const [preferences, setPreferences] = useState(() =>
+    readPreferences(user?.id, user?.style_preferences)
+  )
   const [name, setName] = useState(user?.name || '')
+  const [gender, setGender] = useState(user?.gender || '')
 
   function toggle(key, value) {
     const next = {
@@ -1349,21 +1331,31 @@ export function Profile() {
     setPreferences(next)
   }
 
-  function save(event) {
+  async function save(event) {
     event.preventDefault()
 
     if (!name.trim()) {
       return toast.error('Please enter your name')
     }
 
-    updateName(name.trim())
+    try {
+      const updatedProfile = await updateProfile({
+        name: name.trim(),
+        gender: gender || null,
+        style_preferences: preferences,
+      })
 
-    localStorage.setItem(
-      'enstyra-demo-preferences',
-      JSON.stringify(preferences)
-    )
+      localStorage.setItem(
+        `enstyra-style-preferences:${updatedProfile.id}`,
+        JSON.stringify(preferences)
+      )
 
-    toast.success('Your style preferences are saved')
+      toast.success('Your profile and style preferences are saved')
+    } catch (error) {
+      toast.error(
+        error.response?.data?.detail || 'Unable to save your profile'
+      )
+    }
   }
 
   return (
@@ -1399,6 +1391,16 @@ export function Profile() {
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
+          </label>
+
+          <label className="form-field">
+            <span>Gender</span>
+            <select value={gender} onChange={(event) => setGender(event.target.value)}>
+              <option value="">Not specified</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
           </label>
 
           <section className="preference-group">
@@ -1476,8 +1478,8 @@ export function Profile() {
           <h3>Your style, your call.</h3>
 
           <p>
-            Your personal taste is always the most important signal.
-            Preferences are stored only in this browser demo.
+            Your personal taste remains the most important signal. Gender is
+            optional and only personalises product searches.
           </p>
 
           <img

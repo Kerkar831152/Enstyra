@@ -1,5 +1,5 @@
 
-from sqlalchemy import String, Boolean, DateTime
+from sqlalchemy import String, Boolean, DateTime, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -26,6 +26,16 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(
         String(255),
         nullable=False
+    )
+
+    gender: Mapped[str | None] = mapped_column(
+        String(24),
+        nullable=True
+    )
+
+    style_preferences: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True
     )
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

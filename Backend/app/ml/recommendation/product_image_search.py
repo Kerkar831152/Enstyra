@@ -14,15 +14,28 @@ BACKEND_DIR = Path(__file__).resolve().parents[3]
 load_dotenv(BACKEND_DIR / ".env")
 
 SERPAPI_URL = "https://serpapi.com/search.json"
-MAX_RESULTS = 4
+MAX_RESULTS = 1
 
 
 def build_search_query(item):
+    gender = item.get("gender")
+    if gender == "male":
+        audience = "men's menswear"
+    elif gender == "female":
+        audience = "women's womenswear"
+    else:
+        audience = "unisex"
+
     parts = [
-        item.get("color"),
         item.get("name"),
+        item.get("style"),
+        audience,
+        item.get("color"),
         item.get("category"),
         item.get("pattern"),
+        item.get("season"),
+        item.get("occasion"),
+        item.get("description"),
     ]
 
     words = []
@@ -87,18 +100,25 @@ def _search_images(query):
         if not image_url or not image_url.startswith(("https://", "http://")):
             continue
 
+        source_url = image.get("link") or ""
+        if not source_url.startswith(("https://", "http://")):
+            source_url = ""
+        thumbnail_url = image.get("thumbnail") or image_url
+        if not thumbnail_url.startswith(("https://", "http://")):
+            thumbnail_url = image_url
+
         results.append({
             "image_url": image_url,
-            "thumbnail_url": image.get("thumbnail") or image_url,
+            "thumbnail_url": thumbnail_url,
             "title": image.get("title", ""),
             "source": image.get("source", ""),
-            "source_url": image.get("link", ""),
+            "source_url": source_url,
         })
 
         if len(results) >= MAX_RESULTS:
             break
 
-    print(f"[SerpAPI] '{query}' returned {len(results)} images.")
+    print(f"[SerpAPI] Returned {len(results)} image result(s).")
     return results
 
 

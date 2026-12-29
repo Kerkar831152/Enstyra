@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.models.user import User
-from app.schemas.user import UserCreate, UserResponse
+from app.schemas.user import UserCreate, UserResponse, UserUpdate
 
 from app.schemas.auth import LoginRequest, TokenResponse
 from app.core.security import verify_password, create_access_token
@@ -36,7 +36,8 @@ def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
     new_user = User(
         name=user_data.name,
         email=str(user_data.email),
-        hashed_password=hash_password(user_data.password)
+        hashed_password=hash_password(user_data.password),
+        gender=user_data.gender,
     )
 
     db.add(new_user)
@@ -92,4 +93,33 @@ def login_user(
 def get_my_profile(
     current_user: User = Depends(get_current_user)
 ):
+    return current_user
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_my_profile(
+    profile_data: UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    updates = profile_data.model_dump(exclude_unset=True)
+
+    if "name" in updates:
+        name = (updates["name"] or "").strip()
+        if not name:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Name cannot be empty"
+            )
+        current_user.name = name
+
+    if "gender" in updates:
+        current_user.gender = updates["gender"]
+
+    if "style_preferences" in updates:
+        current_user.style_preferences = updates["style_preferences"]
+
+    db.commit()
+    db.refresh(current_user)
+
     return current_user

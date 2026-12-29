@@ -55,11 +55,12 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  const register = useCallback(async (name, email, password) => {
+  const register = useCallback(async (name, email, password, gender) => {
     await api.post('/users/register', {
       name,
       email,
       password,
+      gender: gender || null,
     })
 
     // Automatically log in after successful registration.
@@ -80,6 +81,12 @@ export function AuthProvider({ children }) {
     })
   }, [])
 
+  const updateProfile = useCallback(async (profile) => {
+    const response = await api.patch('/users/me', profile)
+    setUser(response.data)
+    return response.data
+  }, [])
+
   const value = useMemo(() => ({
     user,
     loading,
@@ -87,7 +94,8 @@ export function AuthProvider({ children }) {
     register,
     signOut,
     updateName,
-  }), [user, loading, signIn, register, signOut, updateName])
+    updateProfile,
+  }), [user, loading, signIn, register, signOut, updateName, updateProfile])
 
   return (
     <AuthContext.Provider value={value}>

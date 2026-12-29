@@ -39,6 +39,16 @@ function PageIntro({ label, title, description, action }) {
 }
 
 
+function getItemImage(item) {
+  return item.image_url || item.image || ''
+}
+
+
+function getItemColour(item) {
+  return item.colour || item.color || 'Unspecified'
+}
+
+
 function ClothingCard({ item, onEdit }) {
   return (
     <article className="clothing-card">
@@ -47,13 +57,18 @@ function ClothingCard({ item, onEdit }) {
         onClick={() => onEdit(item)}
         aria-label={`Edit ${item.name}`}
       >
-        <img src={item.image} alt={item.name} loading="lazy" />
+        <img
+          src={getItemImage(item)}
+          alt={item.name}
+          loading="lazy"
+        />
         <span><SlidersHorizontal size={15} /></span>
       </button>
+
       <div className="clothing-caption">
         <div>
           <strong>{item.name}</strong>
-          <small>{item.category} · {item.colour}</small>
+          <small>{item.category} · {getItemColour(item)}</small>
         </div>
         <small>{item.wears || 0} wears</small>
       </div>
@@ -71,7 +86,9 @@ function OutfitCard({ outfit, saved, onSave }) {
           alt={`${outfit.name} inspiration`}
           loading="lazy"
         />
+
         <span className="outfit-type">{outfit.type}</span>
+
         <button
           aria-label={saved ? 'Unsave outfit' : 'Save outfit'}
           onClick={() => onSave(outfit.id)}
@@ -80,9 +97,11 @@ function OutfitCard({ outfit, saved, onSave }) {
           <Heart size={17} fill={saved ? 'currentColor' : 'none'} />
         </button>
       </div>
+
       <div className="outfit-info">
         <h3>{outfit.name}</h3>
         <p>{outfit.note}</p>
+
         <div>
           {outfit.pieces.map((piece) => (
             <span key={piece}>{piece}</span>
@@ -94,11 +113,11 @@ function OutfitCard({ outfit, saved, onSave }) {
 }
 
 
-// Displays one outfit returned by the FitCheck recommendation model.
 function AIOutfitCard({ outfit, index, saved, onSave }) {
   const items = outfit.items || []
   const leastCompatible = outfit.least_compatible_item
   const score = Number(outfit.compatibility_score || 0)
+
   const outfitId =
     items.map((item) => item.id).join('-') || `outfit-${index}`
 
@@ -122,7 +141,7 @@ function AIOutfitCard({ outfit, index, saved, onSave }) {
         {items.slice(0, 2).map((item) => (
           <img
             key={item.id}
-            src={item.image_url}
+            src={getItemImage(item)}
             alt={item.name}
             loading="lazy"
             style={{
@@ -172,12 +191,8 @@ function AIOutfitCard({ outfit, index, saved, onSave }) {
           }}
         >
           <h3>{outfitName || `Outfit ${index + 1}`}</h3>
-          <strong
-            style={{
-              whiteSpace: 'nowrap',
-              fontSize: '14px',
-            }}
-          >
+
+          <strong style={{ whiteSpace: 'nowrap', fontSize: '14px' }}>
             {score.toFixed(1)}%
           </strong>
         </div>
@@ -211,10 +226,11 @@ function AIOutfitCard({ outfit, index, saved, onSave }) {
 function ItemDialog({ item, onClose, onSave, onDelete }) {
   const [name, setName] = useState(item?.name || '')
   const [category, setCategory] = useState(item?.category || 'Tops')
-  const [colour, setColour] = useState(item?.colour || '')
+  const [colour, setColour] = useState(getItemColour(item || {}))
 
   function submit(event) {
     event.preventDefault()
+
     if (!name.trim()) return
 
     onSave({
@@ -223,7 +239,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
       name: name.trim(),
       category,
       colour: colour.trim() || 'Unspecified',
-      image: item?.image || 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=700&q=85',
+      image: getItemImage(item || {}),
       wears: item?.wears || 0,
     })
   }
@@ -231,7 +247,9 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
   return (
     <div
       className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
       <section
         className="item-dialog"
@@ -242,8 +260,11 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
         <header>
           <div>
             <p className="eyebrow">YOUR DIGITAL CLOSET</p>
-            <h2 id="dialog-title">{item ? 'Edit this piece' : 'Add a piece'}</h2>
+            <h2 id="dialog-title">
+              {item ? 'Edit this piece' : 'Add a piece'}
+            </h2>
           </div>
+
           <button
             className="icon-button"
             onClick={onClose}
@@ -259,7 +280,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
             <input
               autoFocus
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(event) => setName(event.target.value)}
               placeholder="e.g. Linen button-up"
               required
             />
@@ -270,7 +291,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
               <span>Category</span>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(event) => setCategory(event.target.value)}
               >
                 {categories.slice(1).map((value) => (
                   <option key={value}>{value}</option>
@@ -282,7 +303,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
               <span>Colour</span>
               <input
                 value={colour}
-                onChange={(e) => setColour(e.target.value)}
+                onChange={(event) => setColour(event.target.value)}
                 placeholder="e.g. Warm ivory"
               />
             </label>
@@ -298,6 +319,7 @@ function ItemDialog({ item, onClose, onSave, onDelete }) {
                 <Trash2 size={15} /> Delete piece
               </button>
             )}
+
             <button className="button button-dark" type="submit">
               {item ? 'Save changes' : 'Add to wardrobe'}
               <ArrowRight size={15} />
@@ -314,16 +336,20 @@ export function Dashboard() {
   const { user } = useAuth()
   const [items] = useWardrobe()
   const [saved, setSaved] = useState([])
+
   const firstName = user?.name?.split(' ')[0] || 'Alex'
 
   function save(id) {
+    const wasSaved = saved.includes(id)
+
     setSaved((current) =>
-      current.includes(id)
+      wasSaved
         ? current.filter((value) => value !== id)
         : [...current, id]
     )
+
     toast.success(
-      saved.includes(id)
+      wasSaved
         ? 'Removed from saved outfits'
         : 'Outfit saved for later'
     )
@@ -335,18 +361,22 @@ export function Dashboard() {
         <div>
           <p className="eyebrow">YOUR PERSONAL STYLE SPACE</p>
           <h1>Good morning, {firstName}.</h1>
+
           <p>
             A fresh day, a familiar wardrobe, and new ways to bring them together.
           </p>
+
           <div className="welcome-actions">
             <Link className="button button-dark" to="/recommendations">
               Explore today’s outfits <ArrowRight size={15} />
             </Link>
+
             <Link className="text-link" to="/wardrobe">
               Visit your wardrobe
             </Link>
           </div>
         </div>
+
         <img
           src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=850&q=85"
           alt="Everyday outfit inspiration"
@@ -360,18 +390,21 @@ export function Dashboard() {
           <strong>{items.length}</strong>
           <span>Growing at your pace</span>
         </article>
+
         <article>
           <Sparkles />
           <small>Outfit ideas</small>
           <strong>AI</strong>
           <span>Powered by your wardrobe</span>
         </article>
+
         <article>
           <Heart />
           <small>Most-worn category</small>
           <strong>Tops</strong>
           <span>8 pieces in rotation</span>
         </article>
+
         <article>
           <Leaf />
           <small>Your style direction</small>
@@ -387,12 +420,13 @@ export function Dashboard() {
             See all pieces <ArrowRight size={14} />
           </Link>
         </div>
+
         <div className="mini-wardrobe">
           {items.slice(0, 4).map((item) => (
             <Link key={item.id} to="/wardrobe">
-              <img src={item.image} alt={item.name} />
+              <img src={getItemImage(item)} alt={item.name} />
               <strong>{item.name}</strong>
-              <small>{item.colour} · Recently added</small>
+              <small>{getItemColour(item)} · Recently added</small>
             </Link>
           ))}
         </div>
@@ -405,6 +439,7 @@ export function Dashboard() {
             See outfit ideas <ArrowRight size={14} />
           </Link>
         </div>
+
         <div className="outfit-grid dashboard-outfits">
           {outfitIdeas.slice(0, 2).map((outfit) => (
             <OutfitCard
@@ -422,12 +457,15 @@ export function Dashboard() {
           <p className="eyebrow">
             <Sparkles size={13} /> SEASONAL COLOUR NOTES · SAMPLE INSIGHTS
           </p>
+
           <h2>Soft neutrals, worn your way.</h2>
+
           <p>
             A little inspiration from this season’s quieter palette. Pair it
             with the pieces that already feel like you.
           </p>
         </div>
+
         <div className="swatch-row">
           {trendColours.map((trend) => (
             <div key={trend.name}>
@@ -444,22 +482,27 @@ export function Dashboard() {
 
 export function Wardrobe() {
   const [items, , refresh, loading, error] = useWardrobe()
+
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All items')
   const [colour, setColour] = useState('All colours')
   const [dialog, setDialog] = useState(null)
 
-  const colours = ['All colours', ...new Set(items.map((item) => item.colour))]
+  const colours = [
+    'All colours',
+    ...new Set(items.map(getItemColour)),
+  ]
 
   const filtered = useMemo(
-    () => items.filter(
-      (item) =>
-        (category === 'All items' || item.category === category) &&
-        (colour === 'All colours' || item.colour === colour) &&
-        `${item.name} ${item.category} ${item.colour}`
-          .toLowerCase()
-          .includes(search.toLowerCase())
-    ),
+    () =>
+      items.filter(
+        (item) =>
+          (category === 'All items' || item.category === category) &&
+          (colour === 'All colours' || getItemColour(item) === colour) &&
+          `${item.name} ${item.category} ${getItemColour(item)}`
+            .toLowerCase()
+            .includes(search.toLowerCase())
+      ),
     [items, search, category, colour]
   )
 
@@ -525,7 +568,7 @@ export function Wardrobe() {
           <input
             placeholder="Search your wardrobe"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </label>
 
@@ -533,7 +576,7 @@ export function Wardrobe() {
           Category
           <select
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(event) => setCategory(event.target.value)}
           >
             {categories.map((value) => (
               <option key={value}>{value}</option>
@@ -545,7 +588,7 @@ export function Wardrobe() {
           Colour
           <select
             value={colour}
-            onChange={(e) => setColour(e.target.value)}
+            onChange={(event) => setColour(event.target.value)}
           >
             {colours.map((value) => (
               <option key={value}>{value}</option>
@@ -555,8 +598,7 @@ export function Wardrobe() {
       </div>
 
       <p className="results-count">
-        {filtered.length} pieces <span>·</span>
-        {' '}
+        {filtered.length} pieces <span>·</span>{' '}
         {category === 'All items'
           ? 'Showing everything'
           : `Showing ${category.toLowerCase()}`}
@@ -570,6 +612,7 @@ export function Wardrobe() {
         <div className="empty-state">
           <h2>Could not load your wardrobe</h2>
           <p>{error}</p>
+
           <button className="button button-outline" onClick={refresh}>
             <RefreshCw size={15} /> Try again
           </button>
@@ -589,6 +632,7 @@ export function Wardrobe() {
           <Search size={22} />
           <h2>No pieces found</h2>
           <p>Try a different search or filter, or add a new piece.</p>
+
           <button
             className="button button-outline"
             onClick={() => {
@@ -630,9 +674,15 @@ export function Upload() {
 
   function selectFile(selected) {
     setError('')
+
     if (!selected) return
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
+
     const allowedExtensions = /\.(jpe?g|png|webp)$/i
 
     if (
@@ -685,7 +735,6 @@ export function Upload() {
     let createdItem = null
 
     try {
-      // Step 1: Create the clothing record in PostgreSQL.
       const itemResponse = await api.post('/clothing', {
         name: name.trim(),
         category,
@@ -696,11 +745,12 @@ export function Upload() {
 
       createdItem = itemResponse.data
 
-      // Step 2: Request a secure Cloudinary upload signature.
-      const signatureResponse = await api.post('/clothing/upload-signature')
+      const signatureResponse = await api.post(
+        '/clothing/upload-signature'
+      )
+
       const signature = signatureResponse.data
 
-      // Step 3: Upload the image directly to Cloudinary.
       const formData = new FormData()
       formData.append('file', file.raw)
       formData.append('api_key', signature.api_key)
@@ -717,7 +767,8 @@ export function Upload() {
 
       if (!cloudinaryResponse.ok) {
         throw new Error(
-          cloudinaryData.error?.message || 'Cloudinary image upload failed.'
+          cloudinaryData.error?.message ||
+          'Cloudinary image upload failed.'
         )
       }
 
@@ -725,7 +776,6 @@ export function Upload() {
         throw new Error('Cloudinary did not return an image ID.')
       }
 
-      // Step 4: Send the Cloudinary ID to FastAPI for AI analysis.
       await api.post(
         `/clothing/${createdItem.id}/image`,
         {
@@ -736,7 +786,6 @@ export function Upload() {
         }
       )
 
-      // Step 5: Refresh the wardrobe using the database response.
       await refresh()
 
       toast.success('Image analysed and added to your wardrobe.')
@@ -793,7 +842,11 @@ export function Upload() {
 
           {file ? (
             <div className="upload-preview">
-              <img src={file.url} alt="Selected clothing item preview" />
+              <img
+                src={file.url}
+                alt="Selected clothing item preview"
+              />
+
               <button
                 className="remove-image"
                 onClick={removeFile}
@@ -807,15 +860,15 @@ export function Upload() {
             <button
               className={`drop-zone${dragging ? ' dragging' : ''}`}
               onClick={() => inputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault()
+              onDragOver={(event) => {
+                event.preventDefault()
                 setDragging(true)
               }}
               onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault()
+              onDrop={(event) => {
+                event.preventDefault()
                 setDragging(false)
-                selectFile(e.dataTransfer.files[0])
+                selectFile(event.dataTransfer.files[0])
               }}
               disabled={uploading}
             >
@@ -830,7 +883,7 @@ export function Upload() {
             className="visually-hidden"
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            onChange={(e) => selectFile(e.target.files[0])}
+            onChange={(event) => selectFile(event.target.files[0])}
             disabled={uploading}
           />
 
@@ -845,7 +898,7 @@ export function Upload() {
                 <input
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(event) => setName(event.target.value)}
                   placeholder="e.g. Linen shirt"
                   disabled={uploading}
                 />
@@ -856,7 +909,7 @@ export function Upload() {
                   <span>Category</span>
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(event) => setCategory(event.target.value)}
                     disabled={uploading}
                   >
                     {categories.slice(1).map((value) => (
@@ -869,7 +922,7 @@ export function Upload() {
                   <span>Colour</span>
                   <input
                     value={colour}
-                    onChange={(e) => setColour(e.target.value)}
+                    onChange={(event) => setColour(event.target.value)}
                     placeholder="e.g. Ivory"
                     disabled={uploading}
                   />
@@ -884,6 +937,7 @@ export function Upload() {
                 {uploading
                   ? 'Uploading and analysing...'
                   : 'Add to wardrobe'}
+
                 {!uploading && <ArrowRight size={15} />}
               </button>
             </form>
@@ -906,6 +960,7 @@ export function Upload() {
                 <p>Start with a clear image of a single piece.</p>
               </div>
             </li>
+
             <li>
               <b>02</b>
               <div>
@@ -913,6 +968,7 @@ export function Upload() {
                 <p>ENSTYRA analyses the image while preserving the category you choose.</p>
               </div>
             </li>
+
             <li>
               <b>03</b>
               <div>
@@ -936,7 +992,6 @@ export function Upload() {
   )
 }
 
-
 export function Recommendations() {
   const [recommendations, setRecommendations] = useState([])
   const [saved, setSaved] = useState([])
@@ -944,14 +999,16 @@ export function Recommendations() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
-  // Used by the manual refresh and retry buttons.
   const loadRecommendations = useCallback(async () => {
     setLoading(true)
     setError('')
+    setMessage('')
 
     try {
       const response = await api.get('/clothing/recommendations', {
-        params: { top_k: 5 },
+        params: {
+          top_k: 5,
+        },
         timeout: 180000,
       })
 
@@ -965,20 +1022,22 @@ export function Recommendations() {
           ? detail
           : 'Unable to generate outfit recommendations. Please try again.'
       )
+
+      setRecommendations([])
     } finally {
       setLoading(false)
     }
   }, [])
 
-  // Initial recommendations request.
-  // Initial loading is already true, so no synchronous state update is needed here.
   useEffect(() => {
     let active = true
 
     async function fetchRecommendations() {
       try {
         const response = await api.get('/clothing/recommendations', {
-          params: { top_k: 5 },
+          params: {
+            top_k: 5,
+          },
           timeout: 180000,
         })
 
@@ -986,6 +1045,7 @@ export function Recommendations() {
 
         setRecommendations(response.data.recommendations || [])
         setMessage(response.data.message || '')
+        setError('')
       } catch (err) {
         if (!active) return
 
@@ -996,8 +1056,12 @@ export function Recommendations() {
             ? detail
             : 'Unable to generate outfit recommendations. Please try again.'
         )
+
+        setRecommendations([])
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoading(false)
+        }
       }
     }
 
@@ -1018,7 +1082,9 @@ export function Recommendations() {
     )
 
     toast.success(
-      wasSaved ? 'Removed from saved outfits' : 'Outfit saved for later'
+      wasSaved
+        ? 'Removed from saved outfits'
+        : 'Outfit saved for later'
     )
   }
 
@@ -1034,7 +1100,7 @@ export function Recommendations() {
             onClick={loadRecommendations}
             disabled={loading}
           >
-            <Sparkles size={15} />
+            <RefreshCw size={15} />
             {loading ? 'Generating...' : 'Refresh suggestions'}
           </button>
         }
@@ -1042,11 +1108,14 @@ export function Recommendations() {
 
       <div className="demo-banner">
         <Sparkles size={17} />
+
         <p>
           <strong>Your wardrobe, intelligently combined.</strong>
           <br />
-          ENSTYRA uses image and text embeddings with the FitCheck Outfit Transformer to score outfit compatibility.
+          ENSTYRA uses FashionCLIP image and text embeddings with its trained
+          Outfit Transformer to score outfit compatibility.
         </p>
+
         <Link to="/wardrobe">
           See my pieces <ArrowRight size={14} />
         </Link>
@@ -1057,7 +1126,8 @@ export function Recommendations() {
           <Sparkles size={24} />
           <h2>Finding your combinations...</h2>
           <p>
-            Our AI stylist is analysing your wardrobe. This may take a little longer the first time.
+            Our AI stylist is analysing your wardrobe. This may take a little
+            longer the first time.
           </p>
         </div>
       )}
@@ -1067,7 +1137,11 @@ export function Recommendations() {
           <CircleHelp size={24} />
           <h2>Recommendations unavailable</h2>
           <p>{error}</p>
-          <button className="button button-dark" onClick={loadRecommendations}>
+
+          <button
+            className="button button-dark"
+            onClick={loadRecommendations}
+          >
             Try again <ArrowRight size={15} />
           </button>
         </div>
@@ -1077,9 +1151,12 @@ export function Recommendations() {
         <div className="empty-state">
           <Shirt size={24} />
           <h2>No combinations yet</h2>
+
           <p>
-            {message || 'Add at least two clothing items with uploaded images to generate recommendations.'}
+            {message ||
+              'Add at least two clothing items with uploaded images to generate recommendations.'}
           </p>
+
           <Link className="button button-dark" to="/upload">
             Add clothing <ArrowRight size={15} />
           </Link>
@@ -1126,7 +1203,6 @@ export function Recommendations() {
   )
 }
 
-
 const styleChoices = [
   'Relaxed classic',
   'Minimal',
@@ -1147,13 +1223,15 @@ const paletteChoices = [
 
 function readPreferences() {
   try {
-    return JSON.parse(
-      localStorage.getItem('enstyra-demo-preferences') || 'null'
-    ) || {
-      styles: ['Relaxed classic', 'Minimal'],
-      colours: ['Neutrals', 'Earth tones'],
-      occasion: 'A little bit of everything',
-    }
+    return (
+      JSON.parse(
+        localStorage.getItem('enstyra-demo-preferences') || 'null'
+      ) || {
+        styles: ['Relaxed classic', 'Minimal'],
+        colours: ['Neutrals', 'Earth tones'],
+        occasion: 'A little bit of everything',
+      }
+    )
   } catch {
     return {
       styles: [],
@@ -1166,6 +1244,7 @@ function readPreferences() {
 
 export function Profile() {
   const { user, updateName } = useAuth()
+
   const [preferences, setPreferences] = useState(readPreferences)
   const [name, setName] = useState(user?.name || '')
 
@@ -1188,10 +1267,12 @@ export function Profile() {
     }
 
     updateName(name.trim())
+
     localStorage.setItem(
       'enstyra-demo-preferences',
       JSON.stringify(preferences)
     )
+
     toast.success('Your style preferences are saved')
   }
 
@@ -1214,6 +1295,7 @@ export function Profile() {
             <span className="profile-avatar">
               {(name || 'A').slice(0, 1).toUpperCase()}
             </span>
+
             <div>
               <h2>{name || 'Your profile'}</h2>
               <p>{user?.email}</p>
@@ -1225,13 +1307,14 @@ export function Profile() {
             <span>Your name</span>
             <input
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(event) => setName(event.target.value)}
             />
           </label>
 
           <section className="preference-group">
             <h3>How would you describe your style?</h3>
             <p>Choose as many as feel right.</p>
+
             <div className="choice-chips">
               {styleChoices.map((choice) => (
                 <button
@@ -1254,6 +1337,7 @@ export function Profile() {
           <section className="preference-group">
             <h3>Colours you tend to reach for</h3>
             <p>We’ll keep your palette in mind.</p>
+
             <div className="choice-chips">
               {paletteChoices.map((choice) => (
                 <button
@@ -1275,12 +1359,13 @@ export function Profile() {
 
           <label className="form-field">
             <span>What are you usually dressing for?</span>
+
             <select
               value={preferences.occasion}
-              onChange={(e) =>
+              onChange={(event) =>
                 setPreferences({
                   ...preferences,
-                  occasion: e.target.value,
+                  occasion: event.target.value,
                 })
               }
             >
@@ -1299,10 +1384,12 @@ export function Profile() {
         <aside className="profile-aside">
           <Sparkles size={20} />
           <h3>Your style, your call.</h3>
+
           <p>
             Your personal taste is always the most important signal.
             Preferences are stored only in this browser demo.
           </p>
+
           <img
             src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=650&q=85"
             alt="Personal style inspiration"
@@ -1335,38 +1422,46 @@ export function Settings() {
       <div className="settings-list">
         <section>
           <p className="eyebrow">ACCOUNT DETAILS</p>
+
           <div>
             <span>
               <strong>Name</strong>
               <small>{user?.name}</small>
             </span>
+
             <Link to="/profile">
               Edit profile <ChevronRight size={14} />
             </Link>
           </div>
+
           <div>
             <span>
               <strong>Email address</strong>
               <small>{user?.email}</small>
             </span>
+
             <span className="demo-badge">DEMO ACCOUNT</span>
           </div>
+
           <div>
             <span>
               <strong>Password</strong>
               <small>Never displayed</small>
             </span>
+
             <span>Protected</span>
           </div>
         </section>
 
         <section>
           <p className="eyebrow">COMMUNICATIONS</p>
+
           <div>
             <span>
               <strong>Occasional notes from ENSTYRA</strong>
               <small>Thoughtful updates and wardrobe inspiration.</small>
             </span>
+
             <button
               className={`toggle${updates ? ' on' : ''}`}
               aria-label="Toggle email updates"
@@ -1380,11 +1475,13 @@ export function Settings() {
 
         <section>
           <p className="eyebrow">YOUR SESSION</p>
+
           <div>
             <span>
               <strong>Sign out</strong>
               <small>End your session on this device.</small>
             </span>
+
             <button className="button button-outline" onClick={logout}>
               Sign out <ArrowRight size={14} />
             </button>
@@ -1402,6 +1499,7 @@ export function NotFound() {
       <p className="eyebrow">404 · NOT FOUND</p>
       <h1>This page isn’t in your wardrobe.</h1>
       <p>Let’s get you back to something familiar.</p>
+
       <Link className="button button-dark" to="/">
         Return home <ArrowRight size={15} />
       </Link>

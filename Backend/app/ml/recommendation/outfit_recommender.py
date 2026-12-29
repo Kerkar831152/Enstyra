@@ -1,9 +1,10 @@
 
 from itertools import product
+from io import BytesIO
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
-from io import BytesIO
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -12,7 +13,13 @@ from PIL import Image, UnidentifiedImageError
 from fitcheck.embed import PREPROCESS, to_rgb
 from fitcheck.model import CATEGORY_INDEX
 
+from app.ml.recommendation.model_v2_loader import load_model_v2
 from app.ml.recommendation.model_loader import load_recommendation_models
+
+
+DEVICE = torch.device("cpu")
+MAX_IMAGE_SIZE = 10 * 1024 * 1024
+MAX_CANDIDATES = 200
 
 
 CATEGORY_MAP = {
@@ -40,6 +47,7 @@ CATEGORY_MAP = {
     "pants": "bottoms",
     "jeans": "bottoms",
     "shorts": "bottoms",
+    "skirt": "bottoms",
     "skirts": "bottoms",
     "leggings": "bottoms",
     "briefs": "bottoms",
@@ -60,6 +68,7 @@ CATEGORY_MAP = {
     "shoe": "shoes",
     "shoes": "shoes",
     "footwear": "shoes",
+    "sneaker": "shoes",
     "sneakers": "shoes",
     "boots": "shoes",
     "sandals": "shoes",
@@ -77,16 +86,12 @@ CATEGORY_MAP = {
 }
 
 
-def map_category(category: str) -> str:
-    key = category.strip().lower()
-
-    if key in CATEGORY_MAP:
-        return CATEGORY_MAP[key]
-
-    return "unknown"
+def map_category(category):
+    normalized = str(category or "").strip().lower()
+    return CATEGORY_MAP.get(normalized, "unknown")
 
 
-def build_description(item: dict) -> str:
+def build_description(item):
     parts = [
         item.get("name"),
         item.get("color"),
@@ -102,44 +107,105 @@ def build_description(item: dict) -> str:
     )
 
 
-def load_item_image(item: dict) -> Image.Image:
+def load_item_image(item):
     image_path = item.get("image_path")
     image_url = item.get("image_url")
 
     if image_path:
-        with Image.open(image_path) as image:
-            return to_rgb(image.copy())
+        try:
+            with Image.open(image_path) as image:
+                return to_rgb(image.copy())
+        except (OSError, UnidentifiedImageError) as exc:
+            raise ValueError(
+                f"Could not load image for item {item.get('id')}"
+            ) from exc
 
     if not image_url:
         raise ValueError(
-            f"No image available for wardrobe item: {item.get('name')}"
+            f"No image available for item {item.get('id')}"
         )
 
     parsed_url = urlparse(image_url)
 
-    if parsed_url.scheme != "https" or parsed_url.hostname != "res.cloudinary.com":
-        raise ValueError("Only trusted Cloudinary image URLs are supported.")
+    if (
+        parsed_url.scheme != "https"
+        or parsed_url.hostname != "res.cloudinary.com"
+    ):
+        raise ValueError(
+            "Only HTTPS Cloudinary image URLs are supported."
+        )
 
     request = Request(
         image_url,
-        headers={"User-Agent": "ENSTYRA/1.0"}
+        headers={"User-Agent": "ENSTYRA/1.0"},
     )
 
-    with urlopen(request, timeout=20) as response:
-        image_bytes = response.read(10 * 1024 * 1024 + 1)
+    try:
+        with urlopen(request, timeout=20) as response:
+            image_bytes = response.read(MAX_IMAGE_SIZE + 1)
+    except Exception as exc:
+        raise ValueError(
+            f"Could not download image for item {item.get('id')}"
+        ) from exc
 
-    if len(image_bytes) > 10 * 1024 * 1024:
+    if len(image_bytes) > MAX_IMAGE_SIZE:
         raise ValueError("Wardrobe image exceeds the 10 MB limit.")
 
     try:
         with Image.open(BytesIO(image_bytes)) as image:
             return to_rgb(image.copy())
-    except (UnidentifiedImageError, OSError) as exc:
+    except (OSError, UnidentifiedImageError) as exc:
         raise ValueError("Invalid wardrobe image.") from exc
 
 
+def extract_color_features(image):
+    thumbnail = image.convert("RGB").copy()
+    thumbnail.thumbnail((300, 300))
+
+    palette_image = thumbnail.quantize(
+        colors=5,
+        method=Image.Quantize.MEDIANCUT,
+    )
+
+    palette = palette_image.getpalette()
+    color_counts = palette_image.getcolors()
+
+    if not color_counts or not palette:
+        raise ValueError("Could not extract dominant colors.")
+
+    color_counts.sort(key=lambda value: value[0], reverse=True)
+
+    rgb_values = []
+    proportions = []
+
+    total = sum(count for count, _ in color_counts)
+
+    for count, palette_index in color_counts[:5]:
+        offset = palette_index * 3
+        rgb = palette[offset:offset + 3]
+
+        rgb_values.extend(
+            channel / 255.0 for channel in rgb
+        )
+
+        proportions.append(count / total)
+
+    while len(rgb_values) < 15:
+        rgb_values.extend([0.0, 0.0, 0.0])
+
+    while len(proportions) < 5:
+        proportions.append(0.0)
+
+    features = np.asarray(
+        rgb_values + proportions,
+        dtype=np.float32,
+    )
+
+    return torch.from_numpy(features)
+
+
 @torch.inference_mode()
-def embed_item(item: dict, clip_model, tokenizer, device):
+def embed_item(item, clip_model, tokenizer, device):
     image = load_item_image(item)
 
     pixels = PREPROCESS(image).unsqueeze(0).to(device)
@@ -148,11 +214,10 @@ def embed_item(item: dict, clip_model, tokenizer, device):
         pixel_values=pixels
     )
 
-    image_features = (
-        image_output
-        if isinstance(image_output, torch.Tensor)
-        else image_output.pooler_output
-    )
+    if isinstance(image_output, torch.Tensor):
+        image_features = image_output
+    else:
+        image_features = image_output.pooler_output
 
     description = build_description(item)
 
@@ -161,60 +226,94 @@ def embed_item(item: dict, clip_model, tokenizer, device):
         padding=True,
         truncation=True,
         max_length=77,
-        return_tensors="pt"
+        return_tensors="pt",
     ).to(device)
 
     text_output = clip_model.get_text_features(**tokens)
 
-    text_features = (
-        text_output
-        if isinstance(text_output, torch.Tensor)
-        else text_output.pooler_output
+    if isinstance(text_output, torch.Tensor):
+        text_features = text_output
+    else:
+        text_features = text_output.pooler_output
+
+    image_features = F.normalize(
+        image_features.float(),
+        dim=-1,
     )
 
-    image_features = F.normalize(image_features.float(), dim=-1)
-    text_features = F.normalize(text_features.float(), dim=-1)
+    text_features = F.normalize(
+        text_features.float(),
+        dim=-1,
+    )
 
-    features = torch.cat(
+    embedding = torch.cat(
         [image_features, text_features],
-        dim=-1
-    )
+        dim=-1,
+    ).squeeze(0)
 
-    category = map_category(item.get("category", ""))
+    color_features = extract_color_features(image)
 
-    return (
-        features.squeeze(0),
-        CATEGORY_INDEX[category],
-        category
-    )
+    return embedding, color_features
 
 
 @torch.inference_mode()
-def score_outfit(items, embeddings, model, device):
-    features = torch.stack(embeddings).unsqueeze(0).to(device)
+def score_outfit(items, embeddings, colors, model):
+    if len(items) < 2:
+        raise ValueError("An outfit must contain at least two items.")
+
+    if len(items) != len(embeddings) or len(items) != len(colors):
+        raise ValueError("Outfit feature counts do not match.")
+
+    features = torch.stack(embeddings).unsqueeze(0).to(DEVICE)
+    color_tensor = torch.stack(colors).unsqueeze(0).to(DEVICE)
 
     categories = torch.tensor(
-        [[CATEGORY_INDEX[map_category(item.get("category", ""))]
-          for item in items]],
+        [
+            CATEGORY_INDEX.get(
+                map_category(item.get("category")),
+                CATEGORY_INDEX["unknown"],
+            )
+            for item in items
+        ],
         dtype=torch.long,
-        device=device
-    )
+        device=DEVICE,
+    ).unsqueeze(0)
 
     mask = torch.ones_like(categories, dtype=torch.bool)
 
-    logits = model(features, categories, mask)
+    logits = model.forward_polyvore(
+        embeddings=features,
+        colors=color_tensor,
+        categories=categories,
+        mask=mask,
+        context_ids=torch.zeros(
+            (1, 4),
+            dtype=torch.long,
+            device=DEVICE,
+        ),
+        trend_features=torch.zeros(
+            (1, 8),
+            dtype=torch.float32,
+            device=DEVICE,
+        ),
+    )
 
-    return torch.sigmoid(logits).item()
+    return torch.sigmoid(logits.reshape(-1)[0]).item()
 
 
 @torch.inference_mode()
-def find_least_compatible(items, embeddings, model, device):
+def find_least_compatible(items, embeddings, colors, model):
     if len(items) < 3:
         return None
 
-    full_score = score_outfit(items, embeddings, model, device)
+    full_score = score_outfit(
+        items,
+        embeddings,
+        colors,
+        model,
+    )
 
-    gains = []
+    improvements = []
 
     for index in range(len(items)):
         remaining_items = [
@@ -222,32 +321,38 @@ def find_least_compatible(items, embeddings, model, device):
         ]
 
         remaining_embeddings = [
-            embedding
-            for i, embedding in enumerate(embeddings)
-            if i != index
+            value for i, value in enumerate(embeddings) if i != index
+        ]
+
+        remaining_colors = [
+            value for i, value in enumerate(colors) if i != index
         ]
 
         reduced_score = score_outfit(
             remaining_items,
             remaining_embeddings,
+            remaining_colors,
             model,
-            device
         )
 
-        gains.append(reduced_score - full_score)
+        improvements.append(reduced_score - full_score)
 
-    worst_index = max(range(len(gains)), key=gains.__getitem__)
+    worst_index = max(
+        range(len(improvements)),
+        key=improvements.__getitem__,
+    )
 
     return {
         "item_id": items[worst_index].get("id"),
         "name": items[worst_index].get("name"),
         "score_improvement_if_removed": round(
-            gains[worst_index] * 100, 2
-        )
+            improvements[worst_index] * 100,
+            2,
+        ),
     }
 
 
-def generate_combinations(items, max_candidates=200):
+def generate_combinations(items, max_candidates=MAX_CANDIDATES):
     tops = []
     bottoms = []
     all_body = []
@@ -255,7 +360,7 @@ def generate_combinations(items, max_candidates=200):
     outerwear = []
 
     for item in items:
-        category = map_category(item.get("category", ""))
+        category = map_category(item.get("category"))
 
         if category == "tops":
             tops.append(item)
@@ -269,124 +374,159 @@ def generate_combinations(items, max_candidates=200):
             outerwear.append(item)
 
     candidates = []
+    seen = set()
 
-    # Top + bottom combinations.
+    def add_candidate(outfit):
+        if len(outfit) < 2:
+            return
+
+        key = tuple(str(item["id"]) for item in outfit)
+
+        if key not in seen and len(candidates) < max_candidates:
+            seen.add(key)
+            candidates.append(outfit)
+
     for top, bottom in product(tops, bottoms):
-        candidates.append([top, bottom])
+        add_candidate([top, bottom])
 
         for shoe in shoes:
-            candidates.append([top, bottom, shoe])
+            add_candidate([top, bottom, shoe])
 
         for jacket in outerwear:
-            candidates.append([top, bottom, jacket])
+            add_candidate([top, bottom, jacket])
 
             for shoe in shoes:
-                candidates.append([top, bottom, jacket, shoe])
+                add_candidate([top, bottom, jacket, shoe])
 
-    # Layering combinations can still be useful without a saved bottom.
     for top, jacket in product(tops, outerwear):
-        candidates.append([top, jacket])
+        add_candidate([top, jacket])
 
         for shoe in shoes:
-            candidates.append([top, jacket, shoe])
+            add_candidate([top, jacket, shoe])
 
-    # One-piece outfits.
     for garment in all_body:
-        candidates.append([garment])
-
         for shoe in shoes:
-            candidates.append([garment, shoe])
+            add_candidate([garment, shoe])
 
         for jacket in outerwear:
-            candidates.append([garment, jacket])
+            add_candidate([garment, jacket])
 
             for shoe in shoes:
-                candidates.append([garment, jacket, shoe])
+                add_candidate([garment, jacket, shoe])
 
-    # Remove outfits with fewer than two items and limit workload.
-    return [
-        outfit
-        for outfit in candidates
-        if len(outfit) >= 2
-    ][:max_candidates]
+    return candidates
 
 
 def recommend_outfits(wardrobe_items, top_k=5):
+    if not isinstance(wardrobe_items, list):
+        raise ValueError("Wardrobe items must be provided as a list.")
+
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
     if len(wardrobe_items) < 2:
         return {
             "message": "Add at least two clothing items to receive recommendations.",
-            "recommendations": []
+            "recommendations": [],
         }
 
-    candidates = generate_combinations(wardrobe_items)
+    valid_items = []
+    seen_ids = set()
+
+    for item in wardrobe_items:
+        if not isinstance(item, dict):
+            continue
+
+        item_id = item.get("id")
+
+        if item_id is None or str(item_id) in seen_ids:
+            continue
+
+        if not item.get("image_path") and not item.get("image_url"):
+            continue
+
+        seen_ids.add(str(item_id))
+        valid_items.append(item)
+
+    if len(valid_items) < 2:
+        return {
+            "message": "At least two unique wardrobe items with images are required.",
+            "recommendations": [],
+        }
+
+    candidates = generate_combinations(valid_items)
 
     if not candidates:
         return {
-            "message": (
-                "No compatible outfits can be made from the saved categories. "
-                "Check or update item categories in your wardrobe; try a top "
-                "with a bottom or outerwear, or a dress with shoes or outerwear."
-            ),
-            "recommendations": []
+            "message": "No compatible outfit combinations found for these wardrobe categories.",
+            "recommendations": [],
         }
 
-    model, clip_model, tokenizer, device, config = (
+    model, metadata = load_model_v2()
+    model = model.to(DEVICE)
+    model.eval()
+
+    clip_model, tokenizer, clip_device = (
         load_recommendation_models()
     )
 
-    item_embeddings = {}
+    item_features = {}
 
-    for item in wardrobe_items:
-        features, category_id, category = embed_item(
+    for item in valid_items:
+        embedding, color = embed_item(
             item,
             clip_model,
             tokenizer,
-            device
+            clip_device,
         )
 
-        item_embeddings[item["id"]] = (
-            features,
-            category_id,
-            category
+        item_features[str(item["id"])] = (
+            embedding.cpu(),
+            color.cpu(),
         )
 
     scored_outfits = []
 
     for outfit in candidates:
         embeddings = [
-            item_embeddings[item["id"]][0]
+            item_features[str(item["id"])][0]
+            for item in outfit
+        ]
+
+        colors = [
+            item_features[str(item["id"])][1]
             for item in outfit
         ]
 
         score = score_outfit(
             outfit,
             embeddings,
+            colors,
             model,
-            device
         )
 
         scored_outfits.append({
             "items": outfit,
             "embeddings": embeddings,
-            "score": score
+            "colors": colors,
+            "score": score,
         })
 
     scored_outfits.sort(
         key=lambda result: result["score"],
-        reverse=True
+        reverse=True,
     )
 
     recommendations = []
 
     for result in scored_outfits[:top_k]:
         items = result["items"]
-        embeddings = result["embeddings"]
 
         least_compatible = find_least_compatible(
             items,
-            embeddings,
+            result["embeddings"],
+            result["colors"],
             model,
-            device
         )
 
         recommendations.append({
@@ -396,17 +536,19 @@ def recommend_outfits(wardrobe_items, top_k=5):
                     "name": item.get("name"),
                     "category": item.get("category"),
                     "color": item.get("color"),
-                    "image_url": item.get("image_url")
+                    "image_url": item.get("image_url"),
                 }
                 for item in items
             ],
             "compatibility_score": round(
-                result["score"] * 100, 2
+                result["score"] * 100,
+                2,
             ),
-            "least_compatible_item": least_compatible
+            "least_compatible_item": least_compatible,
         })
 
     return {
-        "model": "FitCheck Outfit Transformer",
-        "recommendations": recommendations
+        "model": "ENSTYRA Outfit Compatibility V2",
+        "model_epoch": metadata["epoch"],
+        "recommendations": recommendations,
     }

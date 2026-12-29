@@ -1,6 +1,8 @@
 
 from itertools import product
 from io import BytesIO
+import random
+from threading import Lock
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
 
@@ -15,11 +17,15 @@ from fitcheck.model import CATEGORY_INDEX
 
 from app.ml.recommendation.model_v2_loader import load_model_v2
 from app.ml.recommendation.model_loader import load_recommendation_models
+from app.ml.recommendation.product_image_search import search_product_images
 
 
 DEVICE = torch.device("cpu")
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 MAX_CANDIDATES = 200
+
+_previous_recommendations = {}
+_recommendation_lock = Lock()
 
 
 CATEGORY_MAP = {
@@ -417,6 +423,54 @@ def generate_combinations(items, max_candidates=MAX_CANDIDATES):
     return candidates
 
 
+def select_fresh_recommendations(scored_outfits, top_k, wardrobe_key):
+    if not scored_outfits:
+        return []
+
+    pool_size = min(
+        len(scored_outfits),
+        max(top_k * 5, top_k),
+    )
+
+    pool = scored_outfits[:pool_size]
+
+    def signature(outfits):
+        return tuple(
+            tuple(sorted(str(item["id"]) for item in outfit["items"]))
+            for outfit in outfits
+        )
+
+    with _recommendation_lock:
+        previous = _previous_recommendations.get(wardrobe_key)
+
+        if len(pool) <= top_k:
+            selected = pool[:top_k]
+        else:
+            selected = random.sample(pool, top_k)
+
+            if signature(selected) == previous:
+                alternatives = [
+                    outfit
+                    for outfit in pool
+                    if signature([outfit]) not in previous
+                ]
+
+                if alternatives:
+                    selected = random.sample(
+                        alternatives,
+                        min(top_k, len(alternatives)),
+                    )
+
+        selected.sort(
+            key=lambda result: result["score"],
+            reverse=True,
+        )
+
+        _previous_recommendations[wardrobe_key] = signature(selected)
+
+    return selected
+
+
 def recommend_outfits(wardrobe_items, top_k=5):
     if not isinstance(wardrobe_items, list):
         raise ValueError("Wardrobe items must be provided as a list.")
@@ -517,9 +571,33 @@ def recommend_outfits(wardrobe_items, top_k=5):
         reverse=True,
     )
 
+    wardrobe_key = tuple(
+        sorted(str(item["id"]) for item in valid_items)
+    )
+
+    selected_outfits = select_fresh_recommendations(
+        scored_outfits,
+        top_k,
+        wardrobe_key,
+    )
+
+    external_image_cache = {}
+
+    for item in valid_items:
+        try:
+            external_image_cache[str(item["id"])] = (
+                search_product_images(item)
+            )
+        except Exception as exc:
+            print(
+                f"External image search failed for item "
+                f"{item.get('id')}: {exc}"
+            )
+            external_image_cache[str(item["id"])] = []
+
     recommendations = []
 
-    for result in scored_outfits[:top_k]:
+    for result in selected_outfits:
         items = result["items"]
 
         least_compatible = find_least_compatible(
@@ -537,6 +615,10 @@ def recommend_outfits(wardrobe_items, top_k=5):
                     "category": item.get("category"),
                     "color": item.get("color"),
                     "image_url": item.get("image_url"),
+                    "external_images": external_image_cache.get(
+                        str(item["id"]),
+                        [],
+                    ),
                 }
                 for item in items
             ],

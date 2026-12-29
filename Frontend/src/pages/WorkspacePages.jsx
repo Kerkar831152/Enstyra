@@ -217,6 +217,96 @@ function AIOutfitCard({ outfit, index, saved, onSave }) {
             {leastCompatible.name} has the lowest contribution to this combination.
           </p>
         )}
+
+        <div
+          style={{
+            marginTop: '20px',
+            borderTop: '1px solid rgba(120,120,120,0.2)',
+            paddingTop: '16px',
+          }}
+        >
+          <h3 style={{ marginBottom: '5px' }}>
+            Shop similar products
+          </h3>
+
+          <p style={{ fontSize: '12px', opacity: 0.7 }}>
+            External product image results powered by Google Images.
+          </p>
+
+          {items.map((item) => {
+            const externalImages = item.external_images || []
+
+            return (
+              <section
+                key={item.id}
+                style={{ marginTop: '16px' }}
+              >
+                <strong style={{ fontSize: '13px' }}>
+                  {item.name}
+                </strong>
+
+                {externalImages.length > 0 ? (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                      gap: '10px',
+                      marginTop: '10px',
+                    }}
+                  >
+                    {externalImages.map((image, imageIndex) => {
+                      const imageUrl =
+                        image.thumbnail_url || image.image_url
+
+                      return (
+                        <a
+                          key={`${item.id}-${imageIndex}`}
+                          href={image.source_url || image.image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={image.title || 'View product source'}
+                          style={{
+                            display: 'block',
+                            textDecoration: 'none',
+                            color: 'inherit',
+                          }}
+                        >
+                          <img
+                            src={imageUrl}
+                            alt={image.title || item.name}
+                            loading="lazy"
+                            style={{
+                              width: '100%',
+                              height: '150px',
+                              objectFit: 'cover',
+                              borderRadius: '8px',
+                              background: '#eee',
+                            }}
+                          />
+
+                          <small
+                            style={{
+                              display: 'block',
+                              marginTop: '5px',
+                              fontSize: '11px',
+                              opacity: 0.7,
+                            }}
+                          >
+                            {image.source || 'View source'}
+                          </small>
+                        </a>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p style={{ fontSize: '12px', opacity: 0.6 }}>
+                    No external product images found.
+                  </p>
+                )}
+              </section>
+            )
+          })}
+        </div>
       </div>
     </article>
   )

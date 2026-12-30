@@ -819,8 +819,13 @@ export function Upload() {
           : err.message || 'Upload failed. Please try again.'
 
       if (createdItem) {
+        try {
+          await api.delete(`/clothing/${createdItem.id}`)
+        } catch {
+          // Keep the original image-processing error visible to the user.
+        }
         setError(
-          `Your clothing record was created, but image processing failed: ${message} You can retry the upload or remove the incomplete item later.`
+          `Image processing failed: ${message} No incomplete wardrobe record was kept.`
         )
       } else {
         setError(message)

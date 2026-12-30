@@ -5,6 +5,8 @@ from app.core.config import settings
 from app.api.routes.health import router as health_router
 from app.api.routes.users import router as users_router
 from app.api.routes.clothing import router as clothing_router
+from app.core.database import Base, engine
+import app.models  # noqa: F401 - ensure SQLAlchemy models are registered
 
 
 app = FastAPI(
@@ -38,3 +40,9 @@ def home():
 app.include_router(health_router)
 app.include_router(users_router)
 app.include_router(clothing_router)
+
+
+@app.on_event("startup")
+def create_missing_application_tables():
+    # create_all is additive; it does not reset or delete existing records.
+    Base.metadata.create_all(bind=engine)

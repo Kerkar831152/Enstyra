@@ -775,7 +775,7 @@ def _build_personalized_search_specs(
     ]
 
 
-def _search_personalized_products(specs):
+def _search_personalized_products(specs, force_refresh=False):
     query_items = {}
     for spec in specs:
         query_item = spec["search_item"]
@@ -785,10 +785,18 @@ def _search_personalized_products(specs):
 
     results_by_query = {}
     with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = {
-            executor.submit(search_product_images, item): query
-            for query, item in query_items.items()
-        }
+        futures = {}
+        for query, item in query_items.items():
+            future = (
+                executor.submit(
+                    search_product_images,
+                    item,
+                    force_refresh=True,
+                )
+                if force_refresh
+                else executor.submit(search_product_images, item)
+            )
+            futures[future] = query
         for future in as_completed(futures):
             results_by_query[futures[future]] = future.result()
 
@@ -806,7 +814,8 @@ def _product_colour(title):
     )
 
 
-def _make_product_candidate(spec, result):
+def _make_product_candidate(spec, results):
+    result = results[0]
     query_item = spec["search_item"]
     category = query_item["category"]
     title = str(result.get("title") or "").strip()
@@ -833,7 +842,7 @@ def _make_product_candidate(spec, result):
         "description": query_item.get("description") or (
             query_item.get("occasion") or ""
         ),
-        "external_images": [result],
+        "external_images": results[:10],
         "external_image_url": (
             result.get("thumbnail_url") or result.get("image_url")
         ),
@@ -1069,6 +1078,7 @@ def recommend_personalized_products(
     top_k=10,
     saved_signatures=(),
     fashion_context="streetwear",
+    force_refresh_external_images=False,
 ):
     if top_k < 1:
         raise ValueError("top_k must be at least 1.")
@@ -1085,7 +1095,10 @@ def recommend_personalized_products(
         fashion_context,
     )
 
-    results_by_query = _search_personalized_products(specs)
+    results_by_query = _search_personalized_products(
+        specs,
+        force_refresh=force_refresh_external_images,
+    )
 
     products_by_anchor = {}
     discovery_products = []
@@ -1096,7 +1109,7 @@ def recommend_personalized_products(
         results = results_by_query.get(query, [])
         if not results:
             continue
-        candidate = _make_product_candidate(spec, results[0])
+        candidate = _make_product_candidate(spec, results)
 
         if spec["kind"] == "complement":
             if _is_owned_product(candidate, wardrobe_items):

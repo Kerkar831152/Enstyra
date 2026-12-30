@@ -2,11 +2,17 @@ import hashlib
 import json
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from io import BytesIO
 from urllib.error import URLError
 from unittest.mock import patch
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.database import Base
 from app.ml.recommendation import outfit_recommender as recommender
 from app.ml.recommendation import product_image_search
 
@@ -20,6 +26,29 @@ class _Model:
 
 
 class PersonalizedRecommendationTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.session_factory = sessionmaker(
+            bind=self.engine,
+            autoflush=False,
+            autocommit=False,
+        )
+        self.session_local_patcher = patch.object(
+            product_image_search,
+            "SessionLocal",
+            self.session_factory,
+        )
+        self.session_local_patcher.start()
+
+    def tearDown(self):
+        self.session_local_patcher.stop()
+        self.engine.dispose()
+
     def test_external_product_pairs_are_scored_and_refresh_avoids_saved_pairs(self):
         queries = []
         scored_items = []
@@ -168,8 +197,6 @@ class PersonalizedRecommendationTests(unittest.TestCase):
         }.intersection(first_signatures))
 
     def test_serpapi_uses_one_linked_image_and_caches_success(self):
-        product_image_search._search_images.cache_clear()
-        self.addCleanup(product_image_search._search_images.cache_clear)
         payload = {
             "images_results": [
                 {
@@ -208,7 +235,7 @@ class PersonalizedRecommendationTests(unittest.TestCase):
                     "color": "black",
                 })
 
-        self.assertEqual(len(first), 1)
+        self.assertEqual(len(first), 2)
         self.assertEqual(first, second)
         self.assertEqual(
             first[0]["source_url"],
@@ -217,8 +244,6 @@ class PersonalizedRecommendationTests(unittest.TestCase):
         request.assert_called_once()
 
     def test_serpapi_failure_returns_no_products_and_is_cached(self):
-        product_image_search._search_images.cache_clear()
-        self.addCleanup(product_image_search._search_images.cache_clear)
         with patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"}):
             with patch.object(
                 product_image_search,
@@ -239,6 +264,69 @@ class PersonalizedRecommendationTests(unittest.TestCase):
         self.assertEqual(result, [])
         self.assertEqual(retry, [])
         request.assert_called_once()
+
+    def test_concurrent_same_query_fetches_once_and_persists_results(self):
+        payload = {
+            "images_results": [{
+                "original": "https://images.example/concurrent.jpg",
+                "thumbnail": "https://thumbs.example/concurrent.jpg",
+                "title": "College sweatshirt",
+                "link": "https://shop.example/concurrent",
+                "source": "Example shop",
+            }],
+        }
+        product = {
+            "name": "concurrency-check sweatshirt",
+            "category": "sweatshirt",
+            "style": "college wear",
+        }
+
+        with patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"}):
+            with patch.object(
+                product_image_search,
+                "urlopen",
+                return_value=BytesIO(json.dumps(payload).encode("utf-8")),
+            ) as request:
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    results = list(executor.map(
+                        product_image_search.search_product_images,
+                        [product, product],
+                    ))
+
+                persisted_results = (
+                    product_image_search.search_product_images(product)
+                )
+
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(persisted_results, results[0])
+        request.assert_called_once()
+        query = product_image_search.build_search_query(product)
+        db = self.session_factory()
+        try:
+            cached_rows = db.query(
+                product_image_search.ImageSearchCache
+            ).filter_by(
+                query_hash=product_image_search._cache_key(query)
+            ).all()
+            self.assertEqual(len(cached_rows), 1)
+        finally:
+            db.close()
+
+    def test_timeout_returns_empty_and_uses_configured_bound(self):
+        with patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"}):
+            with patch.object(
+                product_image_search,
+                "urlopen",
+                side_effect=TimeoutError(),
+            ) as request:
+                result = product_image_search.search_product_images({
+                    "name": "timeout-check sneaker",
+                    "category": "sneakers",
+                })
+
+        self.assertEqual(result, [])
+        self.assertEqual(product_image_search.SERPAPI_TIMEOUT_SECONDS, 25)
+        self.assertEqual(request.call_args.kwargs["timeout"], 25)
 
 
 if __name__ == "__main__":

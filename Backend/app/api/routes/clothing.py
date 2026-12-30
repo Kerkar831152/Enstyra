@@ -160,6 +160,7 @@ def get_wardrobe_recommendations(
     top_k: int = Query(default=10, ge=1, le=10),
     saved_signatures: str | None = Query(default=None, max_length=10000),
     fashion_context: FashionContext | None = Query(default=None),
+    refresh_external_images: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -205,6 +206,7 @@ def get_wardrobe_recommendations(
             top_k=top_k,
             saved_signatures=saved,
             fashion_context=selected_context,
+            force_refresh_external_images=refresh_external_images,
         )
 
         result["skipped_items"] = skipped_items
@@ -524,6 +526,30 @@ def associate_clothing_image(
 
         # 8. Update wardrobe item with analyzed image data.
         dominant_colors = analysis["dominant_colors"]
+        predicted_category = analysis["category"]["name"]
+        category_score = analysis["category"]["score"]
+
+        category_map = {
+            "Tshirts": "Tops",
+            "Shirts": "Tops",
+            "Kurtas": "Tops",
+            "Tops": "Tops",
+            "Briefs": "Bottoms",
+            "Bra": "Tops",
+            "Dresses": "Dresses",
+            "Sarees": "Dresses",
+            "Sweatshirts": "Tops",
+            "Sweaters": "Tops",
+            "Jackets": "Outerwear",
+            "Innerwear Vests": "Tops",
+            "Kurtis": "Tops",
+            "Tunics": "Tops",
+            "Nightdress": "Dresses",
+        }
+        mapped_category = category_map.get(predicted_category)
+
+        if mapped_category and category_score >= 0.35:
+            item.category = mapped_category
 
         item.color = (
             dominant_colors[0]["name"]
